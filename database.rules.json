@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "games": {
+      "$code": {
+        ".read": "$code.matches(/^[A-Z]{4}$/)",
+        "meta": { ".write": true },
+        "state": { ".write": true },
+        "players": {
+          "$pid": {
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.child('name').isString() && newData.child('name').val().length <= 40)"
+          }
+        },
+        "online": {
+          "$pid": { ".write": true }
+        },
+        "answers": {
+          ".write": "!newData.exists()",
+          "$q": {
+            "$pid": { ".write": "!data.exists()" }
+          }
+        }
+      }
+    }
+  }
+}

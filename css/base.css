@@ -1,0 +1,128 @@
+/* ============================================================
+   Julquiz – gemensam grund: typsnitt, färger, komponenter
+   Publik används om den finns installerad på datorn eller om
+   filerna ligger i /fonts (se README). Annars Inter som reserv.
+   ============================================================ */
+
+@font-face { font-family: "Publik"; font-weight: 400; font-display: swap;
+  src: local("Publik"), local("Publik Regular"), local("Publik-Regular"), local("SVT Publik"),
+       url("../fonts/Publik-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Publik"; font-weight: 500; font-display: swap;
+  src: local("Publik Medium"), local("Publik-Medium"),
+       url("../fonts/Publik-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Publik"; font-weight: 700; font-display: swap;
+  src: local("Publik Bold"), local("Publik-Bold"), local("SVT Publik Bold"),
+       url("../fonts/Publik-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Publik"; font-weight: 800; font-display: swap;
+  src: local("Publik Black"), local("Publik-Black"), local("Publik Bold"), local("Publik-Bold"),
+       url("../fonts/Publik-Black.woff2") format("woff2"), url("../fonts/Publik-Bold.woff2") format("woff2"); }
+
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("../fonts/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url("../fonts/inter-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("../fonts/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("../fonts/inter-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 800; font-display: swap; src: url("../fonts/inter-latin-800-normal.woff2") format("woff2"); }
+
+@font-face { font-family: "Cabin Sketch"; font-weight: 700; font-display: block; src: url("../fonts/cabin-sketch-latin-700-normal.woff2") format("woff2"); }
+
+:root {
+  --bg: #1a1a1a;
+  --surface: #2a2a2a;
+  --surface-2: #343434;
+  --surface-3: #3f3f3f;
+  --line: #3a3a3a;
+  --text: #ffffff;
+  --muted: #a6a6a6;
+  --faint: #6f6f6f;
+  --green: #00c800;
+  --green-hi: #2ee02e;
+  --green-ink: #062b06;
+  --red: #ff5c50;
+  --sky: #9fcbe3;
+  --font: "Publik", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --chalk: "Cabin Sketch", "Publik", "Inter", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+/* Kritad handtext, i programmets anda */
+.chalk {
+  font-family: var(--chalk);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #fff;
+  letter-spacing: .02em;
+  line-height: .95;
+  -webkit-text-stroke: .07em #121212;
+  paint-order: stroke fill;
+  text-shadow: .03em .06em 0 rgba(0,0,0,.55), 0 .08em .5em rgba(0,0,0,.35);
+}
+
+.chalk.keepcase, .keepcase { text-transform: none; }
+
+/* Duo-pillret */
+.pill {
+  display: flex; align-items: center; justify-content: center; gap: .5em;
+  background: var(--surface); color: var(--text);
+  border: 0; border-radius: 999px;
+  font-weight: 600; text-align: center;
+  transition: background .2s, color .2s, opacity .3s, transform .15s;
+}
+.pill.is-correct { background: var(--green); color: #fff; }
+.pill.is-dim { opacity: .35; }
+.pill.is-picked { background: #fff; color: #111; }
+
+.label-green { color: var(--green-hi); font-weight: 600; }
+
+.avatar {
+  display: inline-grid; place-items: center; flex: none;
+  width: 2.4em; height: 2.4em; border-radius: 50%;
+  font-weight: 700; color: #111; font-size: 1em; letter-spacing: .02em;
+}
+
+.timebar { position: relative; height: 6px; background: var(--surface); border-radius: 6px; overflow: hidden; }
+.timebar > i { position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--green); border-radius: 6px; transform-origin: left center; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45em;
+  padding: .7em 1.2em; border-radius: 999px; border: 0;
+  background: var(--surface-2); color: var(--text); font-weight: 600; white-space: nowrap;
+  transition: background .15s, opacity .15s;
+}
+.btn:hover { background: var(--surface-3); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--green); color: #fff; }
+.btn.primary:hover { background: var(--green-hi); }
+.btn.ghost { background: transparent; border: 1px solid var(--line); }
+.btn.danger { background: transparent; color: var(--red); border: 1px solid #5a2a27; }
+.btn.small { padding: .45em .85em; font-size: .88em; }
+
+.banner-local {
+  background: #4a3b00; color: #ffe27a; text-align: center; padding: .5em 1em; font-size: .9em; font-weight: 600;
+}
+
+/* Bildmosaik (storskärm + förhandsvisning) */
+.mosaic { position: relative; overflow: hidden; }
+.tile { position: absolute; overflow: hidden; background: #000; border-radius: 4px; }
+.tile.tile-in { animation: tilein .7s cubic-bezier(.2,.8,.2,1) both; }
+.tile.missing::after { content: "Bilden finns inte på den här datorn"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 24px; }
+.tile-inner { position: absolute; inset: 0; }
+.tile-inner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile-inner.kb { animation: kb 40s ease-out forwards; }
+.tile-inner.kb2 { animation-name: kb2; }
+.tile-tag { position: absolute; left: 22px; top: 16px; font-size: 40px; transform: rotate(-3deg); }
+.note-layer { position: absolute; inset: 0; pointer-events: none; }
+.note-svg { position: absolute; inset: 0; overflow: visible; }
+.note-label { position: absolute; transform: translate(-50%, -50%) rotate(-3deg); text-align: center; text-wrap: balance; line-height: 1; }
+@keyframes tilein { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes kb { from { transform: scale(1); } to { transform: scale(1.08) translate(-1%, -1%); } }
+@keyframes kb2 { from { transform: scale(1.08) translate(1%, 0); } to { transform: scale(1); } }
+
+@keyframes pop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+@keyframes stamp { 0% { transform: scale(1.8) rotate(var(--rot, -4deg)); opacity: 0; } 60% { transform: scale(.94) rotate(var(--rot, -4deg)); opacity: 1; } 100% { transform: scale(1) rotate(var(--rot, -4deg)); } }
