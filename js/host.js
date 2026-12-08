@@ -4,7 +4,7 @@
 import { $, h, params, rankPlayers, fmtPts, fmtClock, fmtNum, TYPE_LABEL, avatar } from './util.js';
 import { openStore, modeFromUrl } from './store.js';
 import { getQuiz, imageURL } from './idb.js';
-import { Driver, questionTime } from './engine.js';
+import { Driver } from './engine.js';
 import { houseIcon } from './visuals.js';
 
 const P = params();
@@ -92,12 +92,17 @@ const PHASE_TEXT = {
   lobby: 'Väntar på spelare',
   question: 'Frågan pågår',
   closed: 'Tiden är ute',
-  reveal: 'Rätt svar visas',
-  scores: 'Ställningen visas',
-  final: 'Vinnarna visas',
+  gradeintro: 'Dags att rätta',
+  review: 'Rättning: frågan visas',
+  reveal: 'Rättning: rätt svar visas',
+  graded: 'Allt är rättat',
+  final: 'Vinnaren visas',
+  gallery: 'Allas selfies visas',
 };
 
-function answerText(q, s) {
+let showScores = false;
+
+function answerText(q) {
   if (!q) return '';
   switch (q.type) {
     case 'vbh': return q.resident || '–';
@@ -105,6 +110,7 @@ function answerText(q, s) {
     case 'tf': return q.correct === false ? 'Falskt' : 'Sant';
     case 'num': return fmtNum(Number(q.correct)) + (q.unit ? ' ' + q.unit : '');
     case 'order': return (q.items || []).filter(Boolean).join(' → ');
+    case 'text': return String(q.answers || '').split(/[\n;]+/).map(x => x.trim()).filter(Boolean).join(' / ') || '–';
   }
   return '';
 }
@@ -121,8 +127,24 @@ function questionSummary(q) {
   return h('div', { class: 'qsum' },
     ids.length ? thumbs : null,
     h('div', {},
-      h('div', { class: 'qsum-type' }, TYPE_LABEL[q.type]),
+      h('div', { class: 'qsum-type' }, TYPE_LABEL[q.type], q.type === 'vbh' && q.answerMode === 'text' ? ' · skriv namnet' : ''),
       h('div', { class: 'qsum-text' }, q.type === 'vbh' ? (q.text ? 'Ledtråd: ' + q.text : 'Vem bor här?') : q.text)));
+}
+
+function approvalBox(s) {
+  const groups = driver.textGroups();
+  if (s.phase === 'reveal') {
+    return h('div', { class: 'approve done' }, h('p', { class: 'muted small' }, 'Svaren är rättade.'));
+  }
+  return h('div', { class: 'approve' },
+    h('div', { class: 'approve-head' }, h('b', {}, 'Skrivna svar'), h('span', { class: 'muted small' }, 'Grönt räknas som rätt. Klicka för att ändra innan du visar rätt svar.')),
+    groups.length
+      ? h('div', { class: 'approve-list' }, groups.map(g => h('button', {
+        class: 'ap-row' + (g.ok ? ' ok' : ''),
+        onclick: () => driver.setOverride(s.q, g.key, !g.ok),
+      }, h('span', { class: 'ap-mark' }, g.ok ? '✓' : '✕'), h('span', { class: 'ap-text' }, g.a),
+        h('span', { class: 'ap-n' }, g.n > 1 ? `×${g.n}` : ''), g.ok !== g.auto ? h('span', { class: 'ap-manual' }, 'ändrat') : null)))
+      : h('p', { class: 'muted small' }, 'Inga svar kom in på den här frågan.'));
 }
 
 function renderAll() {
@@ -133,32 +155,32 @@ function renderAll() {
 
   const qi = s.q;
   const q = quiz.questions[qi];
-  const nextQ = s.phase === 'lobby' ? quiz.questions[0] : quiz.questions[qi + 1];
   const onlineCount = Object.keys(driver.players).filter(pid => driver.online[pid]).length;
   const totalPlayers = Object.keys(driver.players).length;
+  const grading = s.phase === 'review' || s.phase === 'reveal';
 
   const parts = [];
   parts.push(h('div', { class: 'now-head' },
     h('span', { class: 'phase-pill phase-' + s.phase }, PHASE_TEXT[s.phase] || s.phase),
-    qi >= 0 && s.phase !== 'lobby' ? h('span', { class: 'qnum' }, `Fråga ${qi + 1} av ${quiz.questions.length}`) : null,
+    qi >= 0 ? h('span', { class: 'qnum' }, `${grading ? 'Rättning · ' : ''}Fråga ${qi + 1} av ${quiz.questions.length}`) : null,
     h('span', { class: 'grow' }),
     h('span', { class: 'muted' }, `${totalPlayers} spelare (${onlineCount} uppkopplade)`)));
 
   if (s.phase === 'lobby') {
     parts.push(h('div', { class: 'lobby-info' },
-      h('p', {}, 'Storskärmen visar QR-koden. När alla är med trycker du på knappen.'),
+      h('p', {}, 'Storskärmen visar QR-koden. Alla väljer namn och tar en julselfie. När alla är med trycker du på knappen.'),
       h('p', { class: 'muted small' }, 'Spellänk: ', h('code', {}, playURL))));
   }
 
-  if (q && s.phase !== 'lobby' && s.phase !== 'final') {
+  if (q && qi >= 0) {
     parts.push(questionSummary(q));
-    parts.push(h('div', { class: 'answer-key' }, h('span', {}, 'Rätt svar'), h('b', {}, answerText(q, s))));
+    parts.push(h('div', { class: 'answer-key' }, h('span', {}, 'Rätt svar'), h('b', {}, answerText(q))));
   }
 
   if (s.phase === 'question' || s.phase === 'closed') {
     const answered = driver.answeredPids();
     const skip = driver.skipSet();
-    const eligible = Object.keys(driver.players).filter(pid => !skip.has(pid));
+    const eligible = Object.keys(driver.players);
     const now = store.now();
     const live = now >= s.startAt;
     const rem = s.phase === 'question' ? Math.max(0, (live ? s.endAt : s.startAt) - now) : 0;
@@ -171,9 +193,11 @@ function renderAll() {
         s.phase === 'question' ? h('button', { class: 'btn small', onclick: () => driver.addTime(10) }, '+10 s') : null),
       h('div', { class: 'timebar' }, h('i', { style: { transform: `scaleX(${eligible.length ? answered.length / eligible.length : 0})` } })),
       missing.length && missing.length <= 40 ? h('p', { class: 'missing' }, h('span', { class: 'muted' }, 'Inte svarat: '), missing.join(', ')) : null,
-      skip.size ? h('p', { class: 'muted small' }, 'Bor här och svarar inte: ', [...skip].map(pid => driver.players[pid]?.name).filter(Boolean).join(', ')) : null,
+      skip.size ? h('p', { class: 'muted small' }, 'Bor här (svarar som alla andra, men svaret räknas inte): ', [...skip].map(pid => driver.players[pid]?.name).filter(Boolean).join(', ')) : null,
     ));
   }
+
+  if (grading && s.pub?.mode === 'text') parts.push(approvalBox(s));
 
   if (s.phase === 'reveal' && s.result) {
     const r = s.result;
@@ -182,30 +206,44 @@ function renderAll() {
       s.pub?.type === 'num' && r.best?.length ? h('span', { class: 'muted' }, ' · Närmast: ' + r.best.map(b => `${b.name} (${fmtNum(b.v)})`).join(', ')) : null));
   }
 
-  if (nextQ && s.phase !== 'final' && s.phase !== 'question' && s.phase !== 'closed') {
-    parts.push(h('div', { class: 'upnext' }, h('span', { class: 'muted' }, 'Nästa fråga: '),
-      `${TYPE_LABEL[nextQ.type]} `, h('span', { class: 'muted' }, nextQ.type === 'vbh' ? `(${nextQ.resident || '?'})` : `(${(nextQ.text || '').slice(0, 60)})`),
-      h('span', { class: 'muted' }, ` · ${questionTime(nextQ)} s`)));
+  if (s.phase === 'closed' && qi >= quiz.questions.length - 1) {
+    parts.push(h('p', { class: 'lobby-info' }, 'Det var sista frågan! Nu rättar ni tillsammans, en fråga i taget.'));
   }
-  if (s.phase === 'final') parts.push(h('p', { class: 'lobby-info' }, 'Quizzet är slut. Grattis till vinnarna!'));
+  if (s.phase === 'graded') {
+    parts.push(h('p', { class: 'lobby-info' }, 'Allt är rättat. Tryck på knappen när det är dags. Storskärmen kör trumvirvel, trean, tvåan och sist vinnaren med sin selfie.'));
+  }
+  if (s.phase === 'final' || s.phase === 'gallery') {
+    parts.push(h('div', { class: 'lobby-info' },
+      h('p', {}, 'Grattis till vinnarna!'),
+      h('button', {
+        class: 'btn small danger', onclick: async () => {
+          if (!confirm('Radera allas selfies från Firebase? Gör det när quizzet är helt klart. Det går inte att ångra.')) return;
+          const n = await driver.deleteSelfies();
+          alert(`${n} selfies raderade.`);
+        },
+      }, 'Radera allas selfies')));
+  }
 
   nowBox.replaceChildren(...parts.filter(Boolean));
 
   const label = driver.nextLabel();
   nextBtn.replaceChildren(h('span', {}, label), h('small', {}, 'mellanslag'));
-  nextBtn.disabled = s.phase === 'final' || (s.phase === 'lobby' && !quiz.questions.length);
+  nextBtn.disabled = s.phase === 'gallery' || (s.phase === 'lobby' && !quiz.questions.length);
+  nextBtn.classList.toggle('winner', s.phase === 'graded');
 
-  // ställning
+  // ställning (dold som standard, så att ingen råkar se den)
   const ranking = rankPlayers(driver.players);
   playersBox.replaceChildren(
-    h('h2', {}, 'Ställning'),
-    ranking.length ? h('ol', { class: 'rank-list' }, ranking.map(p => h('li', {},
-      h('span', { class: 'rk' }, p.rank),
+    h('div', { class: 'players-head' },
+      h('h2', {}, 'Spelare'),
+      h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: showScores, onchange: e => { showScores = e.target.checked; scheduleRender(); } }), 'Visa poäng')),
+    ranking.length ? h('ol', { class: 'rank-list' }, (showScores ? ranking : [...ranking].sort((a, b) => a.name.localeCompare(b.name, 'sv'))).map(p => h('li', {},
+      showScores ? h('span', { class: 'rk' }, p.rank) : null,
       h('span', { class: 'dot' + (driver.online[p.pid] ? ' on' : '') }),
       avatar(p.name),
       h('span', { class: 'nm' }, p.name),
-      p.last && p.last.q === s.q && s.phase !== 'question' && s.phase !== 'closed' && p.last.pts ? h('span', { class: 'plus' }, '+' + fmtPts(p.last.pts)) : null,
-      h('span', { class: 'sc' }, fmtPts(p.score)),
+      showScores && p.last && p.last.q === s.q && s.phase === 'reveal' && p.last.pts ? h('span', { class: 'plus' }, '+' + fmtPts(p.last.pts)) : null,
+      showScores ? h('span', { class: 'sc' }, fmtPts(p.score)) : null,
       h('button', { class: 'kick', title: 'Ta bort spelaren', onclick: () => { if (confirm(`Ta bort ${p.name} från spelet?`)) driver.kick(p.pid); } }, '✕'),
     ))) : h('p', { class: 'muted' }, 'Ingen har gått med än.'),
   );
@@ -220,4 +258,4 @@ setInterval(() => {
   if (t) t.textContent = now >= s.startAt ? fmtClock(s.endAt - now) : 'Startar…';
   if (now >= s.startAt && t?.textContent === 'Startar…') scheduleRender();
 }, 250);
-setInterval(scheduleRender, 1000);
+setInterval(() => { const ph = driver.state?.phase; if (ph === 'question' || ph === 'closed' || ph === 'lobby') scheduleRender(); }, 1000);

@@ -71,3 +71,18 @@ code { background: var(--surface); padding: .15em .4em; border-radius: 6px; font
 .kick:hover { background: #4a2020; color: var(--red); }
 
 @media (max-width: 900px) { .host-main { grid-template-columns: 1fr; } }
+.approve { display: flex; flex-direction: column; gap: 10px; background: #1f1f1f; border-radius: 16px; padding: 14px 16px; }
+.approve-head { display: flex; flex-direction: column; gap: 2px; }
+.approve-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.ap-row { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 999px; padding: 8px 14px 8px 8px; background: #3a1d1d; color: #ffd3cf; font-weight: 600; }
+.ap-row.ok { background: #123d16; color: #c6f5c6; }
+.ap-mark { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.25); font-weight: 800; }
+.ap-n { opacity: .7; font-size: .85em; }
+.ap-manual { font-size: .72em; background: rgba(255,255,255,.12); padding: 2px 7px; border-radius: 999px; }
+.phase-gradeintro, .phase-review { background: #6b5500; }
+.phase-graded, .phase-final, .phase-gallery { background: var(--green); }
+.next-btn.winner { background: linear-gradient(90deg, #f6b44b, #ffd166); color: #111; }
+.players-head { display: flex; align-items: center; justify-content: space-between; margin: 0 8px 10px; }
+.players-head h2 { margin: 4px 0; }
+.check { display: flex; align-items: center; gap: .45em; cursor: pointer; color: var(--muted); }
+.check input { accent-color: var(--green); }

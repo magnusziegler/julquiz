@@ -50,15 +50,36 @@ function arrowPath(x1, y1, x2, y2, bend = 0.22) {
 }
 
 /**
- * Lägger en kritad etikett + pil ovanpå en bildruta.
- * box: {w,h} rutans storlek i px. img: {w,h} bildens naturliga storlek.
- * note: {x,y,text} där x,y är 0–1 i bilden. Bilden visas med object-fit: cover.
+ * Var bilden hamnar i en ruta.
+ *  - "hela" (standard): hela bilden syns, centrerad
+ *  - "fyll": rutan fylls, utsnittet styrs av pos {x,y} (0–100) och zoom (1–3)
+ * Returnerar {ox, oy, w, h} i rutans pixlar.
  */
-export function noteLayer(box, img, note, scale = 1, { safeTop = 0 } = {}) {
+export function placeImage(box, im) {
+  const iw = im.w || 1600, ih = im.h || 1200;
+  if (im.fit === 'fyll') {
+    const s = Math.max(box.w / iw, box.h / ih) * Math.max(1, Math.min(3, Number(im.zoom) || 1));
+    const w = iw * s, h = ih * s;
+    const px = im.pos?.x ?? 50, py = im.pos?.y ?? 50;
+    return { ox: (box.w - w) * px / 100, oy: (box.h - h) * py / 100, w, h };
+  }
+  const s = Math.min(box.w / iw, box.h / ih);
+  const w = iw * s, h = ih * s;
+  return { ox: (box.w - w) / 2, oy: (box.h - h) / 2, w, h };
+}
+
+export function applyPlacement(img, p) {
+  Object.assign(img.style, { left: p.ox + 'px', top: p.oy + 'px', width: p.w + 'px', height: p.h + 'px' });
+}
+
+/**
+ * Lägger en kritad etikett + pil ovanpå en bildruta.
+ * box: {w,h} rutans storlek i px. place: {ox,oy,w,h} var bilden ligger i rutan.
+ * note: {x,y,text} där x,y är 0–1 i bilden.
+ */
+export function noteLayer(box, place, note, scale = 1, { safeTop = 0 } = {}) {
   if (!note || !note.text || note.x == null) return null;
-  const s = Math.max(box.w / img.w, box.h / img.h);
-  const ox = (box.w - img.w * s) / 2, oy = (box.h - img.h * s) / 2;
-  const tx = ox + note.x * img.w * s, ty = oy + note.y * img.h * s;
+  const tx = place.ox + note.x * place.w, ty = place.oy + note.y * place.h;
   if (tx < 0 || ty < safeTop * 0.5 || tx > box.w || ty > box.h) return null;
 
   const fontPx = Math.round(Math.max(40, Math.min(88, box.h * 0.095)) * scale);
@@ -140,7 +161,8 @@ export function mosaicRects(n, w, h, g = 10) {
 
 /**
  * Bygger en bildmosaik i full storskärmsstorlek (W×H px).
- * images: [{id,w,h,kind,note}], getURL: id → Promise<url>
+ * images: [{id,w,h,kind,note,fit,pos,zoom}], getURL: id → Promise<url>
+ * Varje ruta får tile._img, tile._rect och tile._im (används för att dra i utsnittet).
  */
 export function renderMosaic(images, W, H, getURL, { gap = 10, kenburns = false, notes = true, stagger = true, reserveTop = 0 } = {}) {
   const list = (images || []).slice(0, 4);
@@ -149,19 +171,29 @@ export function renderMosaic(images, W, H, getURL, { gap = 10, kenburns = false,
   list.forEach((im, i) => {
     const r = rects[i];
     const tile = h('div', {
-      class: 'tile' + (stagger ? ' tile-in' : ''),
+      class: 'tile' + (stagger ? ' tile-in' : '') + (im.fit === 'fyll' ? ' is-fill' : ' is-whole'),
       style: { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', animationDelay: (stagger ? i * 140 : 0) + 'ms' },
+      dataset: { i },
     });
     const inner = h('div', { class: 'tile-inner' + (kenburns ? ' kb' + (i % 2 ? ' kb2' : '') : '') });
-    const img = h('img', { alt: '', draggable: 'false' });
-    Promise.resolve(getURL(im.id)).then(u => { if (u) img.src = u; else tile.classList.add('missing'); });
+    const bg = im.fit === 'fyll' ? null : h('img', { class: 'tile-bg', alt: '', draggable: 'false' });
+    const img = h('img', { class: 'tile-img', alt: '', draggable: 'false' });
+    const place = placeImage({ w: r.w, h: r.h }, im);
+    applyPlacement(img, place);
+    Promise.resolve(getURL(im.id)).then(u => {
+      if (!u) { tile.classList.add('missing'); return; }
+      img.src = u;
+      if (bg) bg.src = u;
+    });
+    if (bg) inner.append(bg);
     inner.append(img);
     if (notes && im.note) {
-      const nl = noteLayer({ w: r.w, h: r.h }, { w: im.w || 1600, h: im.h || 1200 }, im.note, 1, { safeTop: Math.max(0, reserveTop - r.y) });
+      const nl = noteLayer({ w: r.w, h: r.h }, place, im.note, 1, { safeTop: Math.max(0, reserveTop - r.y) });
       if (nl) inner.append(nl);
     }
     tile.append(inner);
     if (im.kind === 'ute') tile.append(h('span', { class: 'tile-tag chalk' }, 'Utsidan'));
+    tile._img = img; tile._rect = r; tile._im = im;
     wrap.append(tile);
   });
   return wrap;

@@ -137,3 +137,9 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
   .ed-side { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
   .ed-main { padding: 20px 16px 80px; }
 }
+.img-card .seg { align-self: flex-start; }
+.zoom { display: flex; align-items: center; gap: 8px; font-size: .82em; color: var(--muted); }
+.zoom input { flex: 1; accent-color: var(--green); }
+.tile.adjustable { cursor: grab; outline: 6px solid rgba(0,200,0,.6); outline-offset: -6px; }
+.tile.adjustable:active { cursor: grabbing; }
+.q-badge.t-text { background: #24343f; color: #a9d6f5; }

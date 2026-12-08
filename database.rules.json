@@ -5,6 +5,7 @@
         ".read": "$code.matches(/^[A-Z]{4}$/)",
         "meta": { ".write": true },
         "state": { ".write": true },
+        "qlog": { ".write": true },
         "players": {
           "$pid": {
             ".write": true,
@@ -13,6 +14,12 @@
         },
         "online": {
           "$pid": { ".write": true }
+        },
+        "selfies": {
+          "$pid": {
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length < 150000)"
+          }
         },
         "answers": {
           ".write": "!newData.exists()",

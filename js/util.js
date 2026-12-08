@@ -1,5 +1,15 @@
 // Små hjälpfunktioner som delas av alla vyer.
 
+// Låt replaceChildren/append/prepend hoppa över null och false (annars blir det texten "null").
+for (const m of ['replaceChildren', 'append', 'prepend']) {
+  const orig = Element.prototype[m];
+  if (orig && !orig.__jq) {
+    const fn = function (...a) { return orig.apply(this, a.filter(x => x != null && x !== false)); };
+    fn.__jq = true;
+    Element.prototype[m] = fn;
+  }
+}
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -106,7 +116,30 @@ export const TYPE_LABEL = {
   tf: 'Sant eller falskt?',
   num: 'Gissa siffran',
   order: 'Rätt ordning',
+  text: 'Skriv svaret',
 };
+
+/** Förenklar text för jämförelse: små bokstäver, utan accenter/prickar och skiljetecken. */
+export const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Levenshtein-avstånd (antal stavfel) mellan två strängar. */
+export function lev(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+export const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
 export function debounce(fn, ms) {
   let t;

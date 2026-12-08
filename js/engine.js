@@ -1,4 +1,4 @@
-// Spelmotorn: vad mobilerna får se, poängräkning och vägen genom kvällen.
+// Spelmotorn: vad mobilerna får se, rättning, poängräkning och vägen genom kvällen.
 //
 // Spelets data i realtidsdatabasen (games/KOD):
 //   meta     { title, roster[], quizId, createdAt }
@@ -6,18 +6,27 @@
 //   players  { pid: { name, joinedAt, score, last } }
 //   online   { pid: true }
 //   answers  { q0: { pid: { v, t } } }
+//   qlog     { q0: { pub, startAt, endAt, closedAt } }   – sparas när frågan ställs, används vid rättningen
+//   selfies  { pid: "data:image/jpeg;base64,…" }
 //
-// Faser: lobby → question → closed → reveal → (scores) → question … → final
+// Kvällen:
+//   lobby → (question → closed) × alla frågor
+//         → gradeintro → (review → reveal) × alla frågor
+//         → graded → final (vinnaren) → gallery (allas selfies)
+// Inga rätta svar och inga poäng visas förrän rättningen.
 
-import { shuffle, norm } from './util.js';
+import { shuffle, norm, fold, lev } from './util.js';
 
 export const INTRO_MS = 3500;          // "Fråga 3"-skylten innan svaren öppnar
 export const LATE_GRACE = 1500;        // svar som kommer strax efter tiden räknas
-export const DEFAULT_TIME = { vbh: 30, mc: 20, tf: 15, num: 30, order: 40 };
+export const DEFAULT_TIME = { vbh: 30, mc: 20, tf: 15, num: 30, order: 40, text: 30 };
 
 export const questionTime = q => Math.max(5, Math.min(300, Number(q.time) || DEFAULT_TIME[q.type] || 20));
 
 const nonEmpty = s => String(s ?? '').trim() !== '';
+
+/** Svarar man genom att skriva? */
+export const isTextMode = q => q.type === 'text' || (q.type === 'vbh' && q.answerMode === 'text');
 
 /** Svarsalternativ för Vem bor här: den som bor där + upp till tre andra. */
 export function vbhOptions(q, roster = []) {
@@ -39,45 +48,101 @@ function orderItems(q) {
   return (q.items || []).map(s => String(s ?? '').trim()).filter(Boolean);
 }
 
+/** Godkända svar för skrivfrågor. */
+export function acceptedAnswers(q) {
+  if (q.type === 'vbh') return [String(q.resident || '').trim()].filter(Boolean);
+  return String(q.answers || '').split(/[\n;]+/).map(s => s.trim()).filter(Boolean);
+}
+
+const tol = n => (n >= 9 ? 2 : n >= 4 ? 1 : 0);
+
+/**
+ * Automatisk rättning av ett skrivet svar. Tål små stavfel.
+ * names: för Vem bor här räcker förnamnet, så länge ingen annan på listan heter likadant.
+ */
+export function autoJudge(value, accepted, roster = [], { names = false } = {}) {
+  const t = fold(value);
+  if (!t) return false;
+  const tt = t.split(' ');
+  for (const acc of accepted) {
+    const a = fold(acc);
+    if (!a) continue;
+    if (t === a) return true;
+    if (!names) { if (lev(t, a) <= tol(a.length)) return true; continue; }
+    const at = a.split(' ');
+    const firstOk = tt[0] === at[0] || lev(tt[0], at[0]) <= tol(at[0].length);
+    if (!firstOk) continue;
+    if (tt.length > 1 && at.length > 1) {
+      if (tt[1][0] === at[1][0]) return true;   // "Cecilia L" / "Cecilia Larsson"
+      continue;
+    }
+    const sameFirst = roster.filter(r => fold(r).split(' ')[0] === at[0]).length;
+    if (sameFirst <= 1) return true;            // förnamnet räcker om det är unikt
+  }
+  return false;
+}
+
+/** Grupperar skrivna svar (för Idas godkännande och för storskärmen). */
+export function groupTextAnswers(q, pub, answers, players, overrides = {}, roster = []) {
+  const skip = new Set(pub?.skip || []);
+  const accepted = acceptedAnswers(q);
+  const groups = new Map();
+  for (const [pid, a] of Object.entries(answers || {})) {
+    if (!players[pid] || skip.has(pid) || a?.v == null) continue;
+    const raw = String(a.v).trim().slice(0, 60);
+    const key = fold(raw);
+    if (!key) continue;
+    if (!groups.has(key)) {
+      const auto = autoJudge(raw, accepted, roster, { names: q.type === 'vbh' });
+      groups.set(key, { key, a: raw, n: 0, auto, ok: key in overrides ? !!overrides[key] : auto });
+    }
+    groups.get(key).n++;
+  }
+  return [...groups.values()].sort((x, y) => y.n - x.n || x.a.localeCompare(y.a, 'sv'));
+}
+
 /** Det som mobilerna och storskärmen får veta när frågan visas (inget facit). */
 export function buildPublic(q, roster, players) {
   switch (q.type) {
     case 'vbh': {
-      const options = shuffle(vbhOptions(q, roster));
       const skip = Object.entries(players || {})
         .filter(([, p]) => p && norm(p.name) === norm(q.resident))
         .map(([pid]) => pid);
-      return { type: 'vbh', text: 'Vem bor här?', hint: String(q.text || '').trim(), options, skip };
+      const hint = String(q.text || '').trim();
+      if (q.answerMode === 'text') return { type: 'vbh', mode: 'text', text: 'Vem bor här?', hint, skip };
+      return { type: 'vbh', mode: 'choice', text: 'Vem bor här?', hint, options: shuffle(vbhOptions(q, roster)), skip };
     }
     case 'mc':
-      return { type: 'mc', text: String(q.text || '').trim(), options: mcList(q).map(o => o.text), skip: [] };
+      return { type: 'mc', mode: 'choice', text: String(q.text || '').trim(), options: mcList(q).map(o => o.text), skip: [] };
     case 'tf':
-      return { type: 'tf', text: String(q.text || '').trim(), options: ['Sant', 'Falskt'], skip: [] };
+      return { type: 'tf', mode: 'choice', text: String(q.text || '').trim(), options: ['Sant', 'Falskt'], skip: [] };
     case 'num':
-      return { type: 'num', text: String(q.text || '').trim(), unit: String(q.unit || '').trim(), skip: [] };
+      return { type: 'num', mode: 'num', text: String(q.text || '').trim(), unit: String(q.unit || '').trim(), skip: [] };
+    case 'text':
+      return { type: 'text', mode: 'text', text: String(q.text || '').trim(), skip: [] };
     case 'order': {
       const items = orderItems(q).map((text, i) => ({ i, text }));
       let sh = shuffle(items);
       for (let k = 0; k < 12 && items.length > 1 && sh.every((it, idx) => it.i === idx); k++) sh = shuffle(items);
       return {
-        type: 'order', text: String(q.text || '').trim(), items: sh,
+        type: 'order', mode: 'order', text: String(q.text || '').trim(), items: sh,
         labels: { top: String(q.labels?.top || '').trim(), bottom: String(q.labels?.bottom || '').trim() },
         skip: [],
       };
     }
     default:
-      return { type: 'mc', text: '?', options: [], skip: [] };
+      return { type: 'mc', mode: 'choice', text: '?', options: [], skip: [] };
   }
 }
 
-/** Rätt svar för en fråga, uttryckt på samma sätt som mobilernas svar. */
+/** Rätt svar för valfrågor, uttryckt som index i pub.options. */
 export function correctOf(q, pub) {
   switch (q.type) {
     case 'vbh': return (pub.options || []).findIndex(n => norm(n) === norm(q.resident));
     case 'mc': return mcList(q).findIndex(o => o.ok);
     case 'tf': return q.correct === false || q.correct === 'false' ? 1 : 0;
     case 'num': return Number(q.correct);
-    case 'order': return (pub.items || []).map((_, i) => i);
+    default: return null;
   }
 }
 
@@ -90,20 +155,34 @@ export function speedPoints(t, startAt, endAt) {
 const NUM_RANK_POINTS = [1000, 750, 500, 250];
 
 /**
- * Räknar poäng för en fråga.
+ * Rättar en fråga.
  * Returnerar { result, per: { pid: { pts, ok, none?, skip? } } }
  */
-export function scoreQuestion(q, pub, answers, players, st) {
+export function scoreQuestion(q, pub, answers, players, st, { overrides = {}, roster = [] } = {}) {
   const skip = new Set(pub.skip || []);
   const deadline = (st.closedAt || st.endAt) + LATE_GRACE;
   const valid = Object.entries(answers || {}).filter(([pid, a]) =>
-    players[pid] && !skip.has(pid) && a && a.v != null && Number(a.t) <= deadline);
+    players[pid] && !skip.has(pid) && a && a.v != null && a.v !== '' && Number(a.t) <= deadline);
   const per = {};
-  const correct = correctOf(q, pub);
   const eligible = Object.keys(players).filter(pid => !skip.has(pid)).length;
   let result;
 
-  if (pub.type === 'vbh' || pub.type === 'mc' || pub.type === 'tf') {
+  if (pub.mode === 'text') {
+    const groups = groupTextAnswers(q, pub, Object.fromEntries(valid), players, overrides, roster);
+    const okKeys = new Set(groups.filter(g => g.ok).map(g => g.key));
+    let nCorrect = 0;
+    for (const [pid, a] of valid) {
+      const ok = okKeys.has(fold(String(a.v).trim().slice(0, 60)));
+      if (ok) nCorrect++;
+      per[pid] = { pts: ok ? speedPoints(Number(a.t), st.startAt, st.endAt) : 0, ok, v: String(a.v).slice(0, 60) };
+    }
+    result = {
+      correctText: acceptedAnswers(q)[0] || '', answered: valid.length, nCorrect, eligible,
+      top: groups.slice(0, 8).map(g => ({ a: g.a, n: g.n, ok: g.ok })),
+    };
+    if (pub.type === 'vbh') result.resident = String(q.resident || '').trim();
+  } else if (pub.type === 'vbh' || pub.type === 'mc' || pub.type === 'tf') {
+    const correct = correctOf(q, pub);
     const counts = new Array((pub.options || []).length).fill(0);
     let nCorrect = 0;
     for (const [pid, a] of valid) {
@@ -111,11 +190,12 @@ export function scoreQuestion(q, pub, answers, players, st) {
       if (v >= 0 && v < counts.length) counts[v]++;
       const ok = v === correct;
       if (ok) nCorrect++;
-      per[pid] = { pts: ok ? speedPoints(Number(a.t), st.startAt, st.endAt) : 0, ok };
+      per[pid] = { pts: ok ? speedPoints(Number(a.t), st.startAt, st.endAt) : 0, ok, v: (pub.options || [])[v] ?? '' };
     }
     result = { correct, counts, answered: valid.length, nCorrect, eligible, correctText: (pub.options || [])[correct] ?? '' };
     if (pub.type === 'vbh') result.resident = String(q.resident || '').trim();
   } else if (pub.type === 'num') {
+    const correct = Number(q.correct);
     const list = valid
       .map(([pid, a]) => ({ pid, v: Number(a.v), t: Number(a.t) }))
       .filter(x => isFinite(x.v))
@@ -127,7 +207,7 @@ export function scoreQuestion(q, pub, answers, players, st) {
       prev = x.d;
       x.rank = rank;
       x.pts = x.d === 0 ? 1000 : (NUM_RANK_POINTS[rank] ?? 0);
-      per[x.pid] = { pts: x.pts, ok: rank === 0 };
+      per[x.pid] = { pts: x.pts, ok: rank === 0, v: x.v };
     });
     result = {
       correct, unit: pub.unit || '',
@@ -142,7 +222,6 @@ export function scoreQuestion(q, pub, answers, players, st) {
     let nCorrect = 0;
     for (const [pid, a] of valid) {
       const seq = Array.isArray(a.v) ? a.v.map(Number) : Object.values(a.v || {}).map(Number);
-      // seq innehåller ursprungsindex i den ordning spelaren valde
       const k = seq.filter((v, idx) => v === idx).length;
       const full = n > 0 && k === n && seq.length === n;
       if (full) nCorrect++;
@@ -179,10 +258,12 @@ export class Driver {
     this._ansQ = null;
     this._ansOff = null;
     this._allSince = null;
+    try { this.overrides = JSON.parse(localStorage.getItem('julquiz_ovr_' + code) || '{}'); } catch { this.overrides = {}; }
   }
 
   get questions() { return this.quiz.questions || []; }
   get total() { return this.questions.length; }
+  get roster() { return (this.quiz.roster || []).filter(Boolean); }
 
   start() {
     const s = this.store, b = this.base;
@@ -210,16 +291,31 @@ export class Driver {
     this._ansOff = this.store.on(`${this.base}/answers/q${q}`, v => { this.answers = v || {}; this.onChange('answers'); });
   }
 
+  /* ---- Idas godkännanden av skrivna svar ---- */
+  overridesFor(q) { return this.overrides['q' + q] || {}; }
+  setOverride(q, key, ok) {
+    const o = this.overrides['q' + q] = this.overridesFor(q);
+    o[key] = ok;
+    try { localStorage.setItem('julquiz_ovr_' + this.code, JSON.stringify(this.overrides)); } catch {}
+    this.onChange('overrides');
+  }
+  textGroups() {
+    const s = this.state;
+    const q = this.questions[s?.q];
+    if (!q || !s?.pub || s.pub.mode !== 'text') return [];
+    return groupTextAnswers(q, s.pub, this.answers, this.players, this.overridesFor(s.q), this.roster);
+  }
+
   skipSet() { return new Set(this.state?.pub?.skip || []); }
 
+  // Den som bor i hemmet ser samma skärm och kan svara som vanligt (svaret räknas inte),
+  // så hen räknas med här – annars skulle storskärmen avslöja att någon saknas.
   eligiblePids() {
-    const skip = this.skipSet();
-    return Object.keys(this.players).filter(pid => this.online[pid] && !skip.has(pid));
+    return Object.keys(this.players).filter(pid => this.online[pid]);
   }
 
   answeredPids() {
-    const skip = this.skipSet();
-    return Object.keys(this.answers).filter(pid => this.players[pid] && !skip.has(pid));
+    return Object.keys(this.answers).filter(pid => this.players[pid]);
   }
 
   tick() {
@@ -240,16 +336,17 @@ export class Driver {
   nextLabel() {
     const s = this.state;
     if (!s) return '…';
-    const showScores = this.quiz.settings?.showScores !== false;
+    const last = s.q >= this.total - 1;
     switch (s.phase) {
       case 'lobby': return this.total ? 'Starta quizzet' : 'Quizzet har inga frågor';
       case 'question': return this.store.now() < s.startAt ? 'Hoppa över nedräkningen' : 'Stäng frågan nu';
-      case 'closed': return 'Visa rätt svar';
-      case 'reveal':
-        if (s.q >= this.total - 1) return 'Visa vinnarna';
-        return showScores ? 'Visa ställningen' : `Fråga ${s.q + 2}`;
-      case 'scores': return `Fråga ${s.q + 2}`;
-      case 'final': return 'Quizzet är slut';
+      case 'closed': return last ? 'Dags att rätta!' : `Fråga ${s.q + 2}`;
+      case 'gradeintro': return 'Rätta fråga 1';
+      case 'review': return 'Visa rätt svar';
+      case 'reveal': return last ? 'Avsluta rättningen' : `Rätta fråga ${s.q + 2}`;
+      case 'graded': return 'Presentera vinnaren!';
+      case 'final': return 'Visa allas selfies';
+      case 'gallery': return 'Quizzet är slut';
       default: return 'Nästa';
     }
   }
@@ -259,20 +356,25 @@ export class Driver {
     if (!s || this.busy) return;
     this.busy = true;
     try {
-      const showScores = this.quiz.settings?.showScores !== false;
+      const last = s.q >= this.total - 1;
       switch (s.phase) {
         case 'lobby': if (this.total) await this.goQuestion(0); break;
         case 'question':
           if (this.store.now() < s.startAt) await this.skipIntro();
-          else await this.close(true);
+          else await this.close();
           break;
-        case 'closed': await this.reveal(); break;
-        case 'reveal':
-          if (s.q >= this.total - 1) await this.final();
-          else if (showScores) await this.setPhase('scores');
+        case 'closed':
+          if (last) await this.writeState({ phase: 'gradeintro', q: -1, pub: null, result: null });
           else await this.goQuestion(s.q + 1);
           break;
-        case 'scores': await this.goQuestion(s.q + 1); break;
+        case 'gradeintro': await this.review(0); break;
+        case 'review': await this.reveal(); break;
+        case 'reveal':
+          if (last) await this.writeState({ phase: 'graded', q: -1, pub: null, result: null });
+          else await this.review(s.q + 1);
+          break;
+        case 'graded': await this.writeState({ phase: 'final' }); break;
+        case 'final': await this.writeState({ phase: 'gallery' }); break;
       }
     } catch (e) {
       console.error(e);
@@ -282,27 +384,34 @@ export class Driver {
     }
   }
 
-  async writeState(patch) {
+  makeState(patch) {
     const s = this.state || {};
-    const st = { ...s, ...patch, step: (s.step || 0) + 1, total: this.total, title: this.quiz.title || '' };
+    return { ...s, ...patch, step: (s.step || 0) + 1, total: this.total, title: this.quiz.title || '' };
+  }
+
+  async writeState(patch, extra = null) {
+    const st = this.makeState(patch);
     this.state = st; // direkt lokalt, så att dubbelklick inte hinner före
-    await this.store.set(this.base + '/state', st);
+    if (extra) await this.store.update(this.base, { state: st, ...extra });
+    else await this.store.set(this.base + '/state', st);
   }
 
   async goQuestion(i) {
     const q = this.questions[i];
-    if (!q) return this.final();
-    const pub = buildPublic(q, this.quiz.roster || [], this.players);
+    if (!q) return;
+    const pub = buildPublic(q, this.roster, this.players);
     const now = this.store.now();
     const startAt = now + INTRO_MS;
-    await this.writeState({ phase: 'question', q: i, startAt, endAt: startAt + questionTime(q) * 1000, closedAt: null, pub, result: null });
+    const endAt = startAt + questionTime(q) * 1000;
+    await this.writeState({ phase: 'question', q: i, startAt, endAt, closedAt: null, pub, result: null },
+      { [`qlog/q${i}`]: { pub, startAt, endAt } });
   }
 
   async skipIntro() {
     const s = this.state;
     const now = this.store.now();
-    const dur = s.endAt - s.startAt;
-    await this.writeState({ startAt: now, endAt: now + dur });
+    const endAt = now + (s.endAt - s.startAt);
+    await this.writeState({ startAt: now, endAt }, { [`qlog/q${s.q}/startAt`]: now, [`qlog/q${s.q}/endAt`]: endAt });
   }
 
   async close() {
@@ -310,7 +419,8 @@ export class Driver {
     const wasBusy = this.busy;
     this.busy = true;
     try {
-      await this.writeState({ phase: 'closed', closedAt: Math.min(this.store.now(), this.state.endAt) });
+      const closedAt = Math.min(this.store.now(), this.state.endAt);
+      await this.writeState({ phase: 'closed', closedAt }, { [`qlog/q${this.state.q}/closedAt`]: closedAt });
     } finally {
       this.busy = wasBusy;
     }
@@ -319,11 +429,23 @@ export class Driver {
   async addTime(sec = 10) {
     const s = this.state;
     if (!s || s.phase !== 'question') return;
-    await this.writeState({ endAt: s.endAt + sec * 1000 });
+    const endAt = s.endAt + sec * 1000;
+    await this.writeState({ endAt }, { [`qlog/q${s.q}/endAt`]: endAt });
   }
 
-  async setPhase(phase) { await this.writeState({ phase }); }
+  /** Rättningen: visa frågan igen (utan svar). */
+  async review(i) {
+    const q = this.questions[i];
+    let log = await this.store.get(`${this.base}/qlog/q${i}`);
+    if (!log || !log.pub) {
+      // Frågan ställdes aldrig – visa den ändå, utan svar
+      const pub = buildPublic(q, this.roster, this.players);
+      log = { pub, startAt: 0, endAt: 1, closedAt: 1 };
+    }
+    await this.writeState({ phase: 'review', q: i, pub: log.pub, startAt: log.startAt, endAt: log.endAt, closedAt: log.closedAt || log.endAt, result: null });
+  }
 
+  /** Rättningen: visa rätt svar och räkna poäng. */
   async reveal() {
     const s = this.state;
     const q = this.questions[s.q];
@@ -332,8 +454,8 @@ export class Driver {
       this.store.get(`${this.base}/players`),
     ]);
     const pl = players || {};
-    const { result, per } = scoreQuestion(q, s.pub, answers || {}, pl, s);
-    const st = { ...s, phase: 'reveal', result, step: (s.step || 0) + 1, total: this.total, title: this.quiz.title || '' };
+    const { result, per } = scoreQuestion(q, s.pub, answers || {}, pl, s, { overrides: this.overridesFor(s.q), roster: this.roster });
+    const st = this.makeState({ phase: 'reveal', result });
     const updates = { state: st };
     for (const [pid, r] of Object.entries(per)) {
       updates[`players/${pid}/score`] = (Number(pl[pid]?.score) || 0) + r.pts;
@@ -343,18 +465,28 @@ export class Driver {
     await this.store.update(this.base, updates);
   }
 
-  async final() { await this.writeState({ phase: 'final' }); }
-
   async kick(pid) {
-    await this.store.update(this.base, { [`players/${pid}`]: null, [`online/${pid}`]: null });
+    await this.store.update(this.base, { [`players/${pid}`]: null, [`online/${pid}`]: null, [`selfies/${pid}`]: null });
+  }
+
+  async deleteSelfies() {
+    const sf = (await this.store.get(this.base + '/selfies')) || {};
+    const upd = {};
+    for (const pid of Object.keys(sf)) upd[`selfies/${pid}`] = null;
+    if (Object.keys(upd).length) await this.store.update(this.base, upd);
+    return Object.keys(upd).length;
   }
 
   async restart() {
-    const upd = { answers: null, state: { step: (this.state?.step || 0) + 1, phase: 'lobby', q: -1, total: this.total, title: this.quiz.title || '' } };
+    const upd = { answers: null, state: this.makeState({ phase: 'lobby', q: -1, pub: null, result: null }) };
+    const log = (await this.store.get(this.base + '/qlog')) || {};
+    for (const k of Object.keys(log)) upd[`qlog/${k}`] = null;
     for (const pid of Object.keys(this.players)) {
       upd[`players/${pid}/score`] = 0;
       upd[`players/${pid}/last`] = null;
     }
+    this.overrides = {};
+    try { localStorage.removeItem('julquiz_ovr_' + this.code); } catch {}
     await this.store.update(this.base, upd);
   }
 }
@@ -380,8 +512,7 @@ export function validateQuiz(quiz) {
   const roster = (quiz.roster || []).filter(nonEmpty);
   if (!quiz.questions?.length) warn.push('Quizzet har inga frågor än.');
   (quiz.questions || []).forEach((q, i) => {
-    const n = `Fråga ${i + 1}`;
-    for (const w of questionWarnings(q, roster)) warn.push(`${n}: ${w}`);
+    for (const w of questionWarnings(q, roster)) warn.push(`Fråga ${i + 1}: ${w}`);
   });
   return warn;
 }
@@ -391,7 +522,7 @@ export function questionWarnings(q, roster = []) {
   if (q.type === 'vbh') {
     if (!nonEmpty(q.resident)) w.push('välj vem som bor här');
     if (!(q.images || []).length) w.push('lägg till minst en bild');
-    if (vbhOptions(q, roster).length < 2) w.push('behöver fler namn att välja mellan (fyll i deltagarlistan)');
+    if (q.answerMode !== 'text' && vbhOptions(q, roster).length < 2) w.push('behöver fler namn att välja mellan (fyll i deltagarlistan)');
   } else if (q.type === 'mc') {
     if (!nonEmpty(q.text)) w.push('skriv frågan');
     const l = mcList(q);
@@ -405,6 +536,9 @@ export function questionWarnings(q, roster = []) {
   } else if (q.type === 'order') {
     if (!nonEmpty(q.text)) w.push('skriv frågan');
     if (orderItems(q).length < 3) w.push('behöver minst tre saker att ordna');
+  } else if (q.type === 'text') {
+    if (!nonEmpty(q.text)) w.push('skriv frågan');
+    if (!acceptedAnswers(q).length) w.push('skriv minst ett godkänt svar');
   }
   return w;
 }

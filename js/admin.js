@@ -4,7 +4,7 @@ import { $, h, uid, debounce, gameCode, TYPE_LABEL, parseNumber, norm } from './
 import { listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, importImageFile, imageURL, exportQuiz, importQuiz } from './idb.js';
 import { DEFAULT_TIME, vbhOptions, questionWarnings, validateQuiz, createGame } from './engine.js';
 import { openStore, hasFirebase } from './store.js';
-import { houseIcon, renderMosaic, noteLayer } from './visuals.js';
+import { houseIcon, renderMosaic, noteLayer, placeImage, applyPlacement } from './visuals.js';
 
 const app = $('#app');
 let quiz = null;
@@ -16,15 +16,17 @@ const NEW_Q = {
   tf: () => ({ id: uid(), type: 'tf', text: '', image: null, correct: true, time: DEFAULT_TIME.tf }),
   num: () => ({ id: uid(), type: 'num', text: '', image: null, correct: '', unit: '', time: DEFAULT_TIME.num }),
   order: () => ({ id: uid(), type: 'order', text: '', image: null, items: ['', '', ''], labels: { top: '', bottom: '' }, time: DEFAULT_TIME.order }),
+  text: () => ({ id: uid(), type: 'text', text: '', image: null, answers: '', time: DEFAULT_TIME.text }),
 };
 
-const TYPE_BADGE = { vbh: '⌂?', mc: 'ABC', tf: '✓✗', num: '123', order: '1-2-3' };
+const TYPE_BADGE = { vbh: '⌂?', mc: 'ABC', tf: '✓✗', num: '123', order: '1-2-3', text: 'Aa' };
 const TYPE_HELP = {
   vbh: 'Bilder från ett hem. Alla gissar vem som bor där.',
   mc: 'En fråga med två till fyra svarsalternativ.',
   tf: 'Ett påstående. Sant eller falskt?',
   num: 'Gissa ett tal. Den som kommer närmast vinner.',
   order: 'Sätt saker i rätt ordning.',
+  text: 'Alla skriver sitt svar. Du godkänner svaren vid rättningen.',
 };
 
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
@@ -107,7 +109,7 @@ function howTo() {
       step('1', 'Fyll i deltagarna', 'Namnen blir både listan man väljer sig själv i och svarsalternativen i Vem bor här.'),
       step('2', 'Lägg in frågorna', 'Dra in bilderna från hemmen. Saknas en insidebild går en utsidebild bra, till exempel en skärmdump från Street View.'),
       step('3', 'Testa', '”Testa” kör hela quizzet i den här webbläsaren, med låtsasmobiler i egna flikar.'),
-      step('4', 'Kör på festen', 'Koppla datorn till TV:n, tryck ”Starta” och öppna storskärmen. Alla scannar QR-koden.'),
+      step('4', 'Kör på festen', 'Koppla datorn till TV:n, tryck ”Starta” och öppna storskärmen. Alla scannar QR-koden och tar en julselfie. Frågorna först, rättningen sist.'),
     ),
     h('p', { class: 'faint small' }, 'Bilderna sparas bara i den här webbläsaren och laddas aldrig upp. Ska quizzet köras på en annan dator? Exportera det och importera filen där.'),
   );
@@ -253,7 +255,7 @@ function renderMain() {
   if (sel === 'settings' || !currentQ()) { sel = 'settings'; main.replaceChildren(settingsForm()); return; }
   const q = currentQ();
   const idx = quiz.questions.indexOf(q);
-  const forms = { vbh: vbhForm, mc: mcForm, tf: tfForm, num: numForm, order: orderForm };
+  const forms = { vbh: vbhForm, mc: mcForm, tf: tfForm, num: numForm, order: orderForm, text: textForm };
   main.replaceChildren(
     h('div', { class: 'form-head' },
       h('div', {},
@@ -348,7 +350,15 @@ function settingsForm() {
     },
   }, (quiz.roster || []).join('\n'));
   const count = h('span', { class: 'muted' }, (quiz.roster || []).length + ' deltagare');
-  quiz.settings = quiz.settings || { showScores: true };
+  quiz.settings = quiz.settings || {};
+  const vbhs = () => quiz.questions.filter(q => q.type === 'vbh');
+  const modeInfo = h('span', { class: 'muted small' });
+  const showMode = () => {
+    const l = vbhs(), t = l.filter(q => q.answerMode === 'text').length;
+    modeInfo.textContent = l.length ? `Just nu: ${l.length - t} med fyra namn, ${t} där man skriver namnet.` : 'Inga Vem bor här-frågor än.';
+  };
+  showMode();
+  const setAll = mode => { vbhs().forEach(q => { q.answerMode = mode; }); changed(); showMode(); };
 
   return h('div', { class: 'form' },
     h('div', { class: 'form-head' }, h('h2', {}, 'Deltagare och inställningar')),
@@ -356,10 +366,12 @@ function settingsForm() {
       'Visas stort på storskärmen medan folk går med.'),
     field(h('span', {}, 'Deltagare ', count), ta,
       'Ett namn per rad. Namnen visas när man går med via mobilen, och de används som svarsalternativ i Vem bor här-frågorna. Skriv dem som kollegorna känner igen dem. Den som inte finns på listan kan skriva sitt namn själv.'),
-    field('Ställning',
-      h('label', { class: 'check' },
-        h('input', { type: 'checkbox', checked: quiz.settings.showScores !== false, onchange: e => { quiz.settings.showScores = e.target.checked; changed({ side: false }); } }),
-        'Visa ställningen efter varje fråga')),
+    field('Svarssätt för alla Vem bor här-frågor',
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small ghost', onclick: () => setAll('choice') }, 'Välj bland fyra namn'),
+        h('button', { class: 'btn small ghost', onclick: () => setAll('text') }, 'Skriv namnet själv'),
+        modeInfo),
+      'Ändrar alla Vem bor här-frågor på en gång. Du kan också välja per fråga.'),
     field('Säkerhetskopia',
       h('div', { class: 'row' }, h('button', { class: 'btn small ghost', onclick: () => doExport(quiz) }, 'Exportera quizfil')),
       'Filen innehåller frågorna och bilderna. Importera den på en annan dator om quizzet ska köras där.'),
@@ -390,6 +402,20 @@ function vbhForm(q) {
     h('option', { value: '__other', selected: other }, 'Någon annan (skriv namnet)…'),
   );
 
+  const modeSeg = h('div', { class: 'seg big' });
+  const optsField = h('div');
+  function renderMode() {
+    const text = q.answerMode === 'text';
+    modeSeg.replaceChildren(
+      h('button', { class: !text ? 'on' : '', onclick: () => { q.answerMode = 'choice'; changed({ side: false }); refreshWarnings(); renderMode(); } }, 'Välj bland fyra namn'),
+      h('button', { class: text ? 'on' : '', onclick: () => { q.answerMode = 'text'; changed({ side: false }); refreshWarnings(); renderMode(); } }, 'Skriv namnet'));
+    optsField.hidden = text;
+    modeHelp.textContent = text
+      ? 'Alla skriver namnet i mobilen. Stavfel och bara förnamn godkänns automatiskt, och vid rättningen kan du godkänna fler svar, t.ex. smeknamn.'
+      : 'Alla väljer bland fyra namn i mobilen.';
+  }
+  const modeHelp = h('p', { class: 'field-help' });
+
   const optsBox = h('div', { class: 'vbh-opts' });
   function renderOpts() {
     fixVbhOptions(q, false);
@@ -419,8 +445,11 @@ function vbhForm(q) {
     const W = 1920, H = 850;
     const scale = preview.clientWidth ? preview.clientWidth / W : 0.4;
     const inner = h('div', { class: 'stage-preview-inner', style: { width: W + 'px', height: H + 'px', transform: `scale(${scale})` } });
-    if (q.images?.length) inner.append(renderMosaic(q.images, W, H, imageURL, { stagger: false, reserveTop: 140 }));
-    else inner.append(h('div', { class: 'preview-empty' }, 'Här visas bilderna som på storskärmen'));
+    if (q.images?.length) {
+      const m = renderMosaic(q.images, W, H, imageURL, { stagger: false, reserveTop: 140 });
+      m.querySelectorAll('.tile').forEach(tile => makeAdjustable(tile, scale, () => { changed({ side: false }); renderPreview(); imgs._render(); }));
+      inner.append(m);
+    } else inner.append(h('div', { class: 'preview-empty' }, 'Här visas bilderna som på storskärmen'));
     preview.style.height = H * scale + 'px';
     preview.replaceChildren(inner);
   }
@@ -428,13 +457,17 @@ function vbhForm(q) {
   const imgs = imagesEditor(q, () => { renderPreview(); renderSideSoon(); refreshWarnings(); });
   requestAnimationFrame(renderPreview);
   new ResizeObserver(debounce(renderPreview, 100)).observe(preview);
+  renderMode();
+  optsField.append(field('Svarsalternativ', optsBox, 'Den som bor här och upp till tre andra från deltagarlistan. Ordningen blandas i spelet.'));
 
   return h('div', { class: 'form' },
     field('Vem bor här?', h('div', { class: 'row' }, select, otherInput)),
     field('Bilder (1–4)', imgs,
       'Dra in bilder, klistra in med Ctrl+V eller klicka för att välja. Saknar någon en insidebild? Ta en skärmdump från Google Street View och markera den som ”Ute”. Med ”Kritpil” skriver du till exempel ”OVÄNTAD!” med en pil mot en detalj.'),
-    field('Så här ser det ut på storskärmen', preview),
-    field('Svarsalternativ', optsBox, 'Den som bor här och upp till tre andra från deltagarlistan. Ordningen blandas i spelet.'),
+    field('Så här ser det ut på storskärmen', preview,
+      '”Hela bilden” visar allt, med en suddig kopia av bilden runt om. Välj ”Fyll rutan” på en bild om den ska täcka hela rutan. Dra sedan i bilden här ovanför för att välja utsnitt och zooma med zoomreglaget eller scrollhjulet.'),
+    field('Svarssätt', h('div', {}, modeSeg, modeHelp)),
+    optsField,
     field('Extra ledtråd (valfritt)', textInput(q, 'text', { placeholder: 'T.ex. ”Här bor en hemlig samlare”' })),
     timeField(q),
   );
@@ -480,6 +513,15 @@ function imagesEditor(q, onChange) {
         h('div', { class: 'seg' },
           h('button', { class: im.kind !== 'ute' ? 'on' : '', onclick: () => { im.kind = 'inne'; changed({ side: false }); render(); onChange(); } }, 'Inne'),
           h('button', { class: im.kind === 'ute' ? 'on' : '', onclick: () => { im.kind = 'ute'; changed({ side: false }); render(); onChange(); } }, 'Ute')),
+        h('div', { class: 'seg' },
+          h('button', { class: im.fit !== 'fyll' ? 'on' : '', onclick: () => { im.fit = 'hela'; changed({ side: false }); render(); onChange(); } }, 'Hela bilden'),
+          h('button', { class: im.fit === 'fyll' ? 'on' : '', onclick: () => { im.fit = 'fyll'; im.pos = im.pos || { x: 50, y: 50 }; im.zoom = im.zoom || 1; changed({ side: false }); render(); onChange(); } }, 'Fyll rutan')),
+        im.fit === 'fyll' ? h('label', { class: 'zoom' }, 'Zoom',
+          h('input', {
+            type: 'range', min: 1, max: 3, step: 0.05, value: im.zoom || 1,
+            oninput: e => { im.zoom = Number(e.target.value); onChange(); },
+            onchange: () => changed({ side: false }),
+          })) : null,
         h('div', { class: 'img-tools' },
           h('button', { class: 'btn small ghost', onclick: () => openNoteEditor(im, () => { changed({ side: false }); render(); onChange(); }) }, im.note?.text ? 'Ändra pil' : 'Kritpil'),
           h('button', { class: 'icon-btn', disabled: i === 0, title: 'Flytta vänster', onclick: () => { q.images.splice(i - 1, 0, q.images.splice(i, 1)[0]); changed(); render(); onChange(); } }, '←'),
@@ -490,8 +532,44 @@ function imagesEditor(q, onChange) {
     const drop = q.images.length < 4 ? dropZone(addFiles, () => fileInput.click(), q.images.length ? 'Lägg till fler bilder' : 'Dra in bilder hit') : null;
     box.replaceChildren(...cards, drop, fileInput);
   }
+  box._render = render;
   render();
   return box;
+}
+
+/** Gör en ruta i förhandsvisningen dragbar (utsnitt) och zoombar (scrollhjul) när bilden fyller rutan. */
+function makeAdjustable(tile, scale, done) {
+  const im = tile._im, r = tile._rect, img = tile._img;
+  if (im.fit !== 'fyll') return;
+  tile.classList.add('adjustable');
+  tile.title = 'Dra för att flytta utsnittet, scrolla för att zooma';
+  let start = null;
+  tile.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    tile.setPointerCapture(e.pointerId);
+    start = { x: e.clientX, y: e.clientY, pos: { ...(im.pos || { x: 50, y: 50 }) } };
+  });
+  tile.addEventListener('pointermove', e => {
+    if (!start) return;
+    const p = placeImage({ w: r.w, h: r.h }, im);
+    const slackX = r.w - p.w, slackY = r.h - p.h;
+    const dx = (e.clientX - start.x) / scale, dy = (e.clientY - start.y) / scale;
+    im.pos = {
+      x: slackX < 0 ? Math.max(0, Math.min(100, start.pos.x + dx * 100 / slackX)) : 50,
+      y: slackY < 0 ? Math.max(0, Math.min(100, start.pos.y + dy * 100 / slackY)) : 50,
+    };
+    applyPlacement(img, placeImage({ w: r.w, h: r.h }, im));
+  });
+  const end = () => { if (start) { start = null; done(); } };
+  tile.addEventListener('pointerup', end);
+  tile.addEventListener('pointercancel', end);
+  tile.addEventListener('wheel', e => {
+    e.preventDefault();
+    im.zoom = Math.max(1, Math.min(3, (im.zoom || 1) * (e.deltaY < 0 ? 1.06 : 1 / 1.06)));
+    applyPlacement(img, placeImage({ w: r.w, h: r.h }, im));
+    clearTimeout(tile._zt);
+    tile._zt = setTimeout(done, 350);
+  }, { passive: false });
 }
 
 function dropZone(onFiles, onClick, text) {
@@ -537,7 +615,7 @@ function openNoteEditor(im, onDone) {
     if (!w) return;
     stage.append(h('span', { class: 'note-dot', style: { left: note.x * w + 'px', top: note.y * hgt + 'px' } }));
     if (note.text) {
-      const l = noteLayer({ w, h: hgt }, { w, h: hgt }, note, Math.max(0.5, hgt / 850));
+      const l = noteLayer({ w, h: hgt }, { ox: 0, oy: 0, w, h: hgt }, note, Math.max(0.5, hgt / 850));
       if (l) stage.append(l);
     }
   }
@@ -656,6 +734,18 @@ function numForm(q) {
       }), out)),
     field('Enhet (valfritt)', textInput(q, 'unit', { class: 'short', placeholder: 'T.ex. kr, år, m²' })),
     h('p', { class: 'field-help' }, 'Poäng: exakt rätt ger 1 000 poäng. Annars får den som är närmast 1 000, tvåan 750, trean 500 och fyran 250.'),
+    timeField(q));
+}
+
+/* ---------- skriv svaret ---------- */
+
+function textForm(q) {
+  return h('div', { class: 'form' },
+    field('Fråga', textArea(q, 'text', { placeholder: 'T.ex. I vilken stad är Ida född?' })),
+    field('Bild (valfritt)', singleImage(q)),
+    field('Godkända svar', textArea(q, 'answers', { rows: 4, placeholder: 'Ett svar per rad, t.ex.\nGöteborg\nGbg' }),
+      'Ett godkänt svar per rad. Små stavfel godkänns automatiskt. Vid rättningen ser du alla svar som kommit in och kan godkänna fler med ett klick.'),
+    h('p', { class: 'field-help' }, 'Poäng: rätt svar ger 500–1 000 beroende på hur snabbt man svarar.'),
     timeField(q));
 }
 

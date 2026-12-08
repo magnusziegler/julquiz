@@ -2,7 +2,9 @@
 
 Ett quizsystem där alla är med via mobilen genom att scanna en QR-kod. Ida bygger quizzet i webbläsaren, TV:n visar frågorna och mobilerna fungerar som svarsknappar.
 
-**Fem frågetyper:** Vem bor här? (bilder från ett hem, gissa vem som bor där), flerval, sant eller falskt, gissa siffran och rätt ordning.
+**Sex frågetyper:** Vem bor här? (bilder från ett hem, välj bland fyra namn eller skriv namnet), flerval, sant eller falskt, gissa siffran, rätt ordning och skriv svaret.
+
+**Så går kvällen till:** Alla går med via QR-koden och tar en julselfie med filter (tomte, alv, ren, julgran eller Lucia). Först ställs alla frågor, utan att någon får veta rätt svar eller poäng. Sedan rättar ni tillsammans, en fråga i taget, och mobilerna plingar vid rätt svar och buar vid fel. Sist trycker Ida på **Presentera vinnaren**: trumvirvel, trean, tvåan och vinnaren med sin selfie. Efteråt kan hon visa allas selfies.
 
 Appen består bara av statiska filer, så det finns ingen server att sköta. Svaren skickas via Firebase (gratisnivån), och sidan ligger på GitHub Pages.
 
@@ -25,7 +27,7 @@ Appen består bara av statiska filer, så det finns ingen server att sköta. Sva
 
 1. Gå till https://console.firebase.google.com och skapa ett projekt, till exempel `julquiz`. Google Analytics behövs inte.
 2. Välj **Databases & Storage → Realtime Database → Create database**. Välj platsen **Belgium (europe-west1)** och starta i **locked mode**.
-3. Öppna fliken **Rules**, ersätt allt med innehållet i `database.rules.json` och tryck **Publish**.
+3. Öppna fliken **Rules**, ersätt allt med innehållet i `database.rules.json` och tryck **Publish**. Gör om det här steget varje gång `database.rules.json` har ändrats.
 4. Gå till **Project settings** (kugghjulet), rulla ner till **Your apps** och klicka på webbikonen `</>`. Registrera appen; Firebase Hosting behövs inte.
 5. Kopiera objektet `firebaseConfig` och klistra in det i `config.js` i stället för `null`. Kontrollera att `databaseURL` finns med. Saknas den kopierar du adressen överst på Realtime Database-sidan.
 
@@ -68,7 +70,12 @@ Kritbokstäverna använder Cabin Sketch, ett fritt typsnitt (OFL-licens) som lig
 2. Öppna quizzet och tryck **Starta ▶**. Programledarvyn öppnas.
 3. Tryck **Öppna storskärmen**, dra fönstret till TV:n och tryck **F** för helskärm.
 4. Alla scannar QR-koden och väljer sitt namn.
-5. Ida trycker **Nästa** (eller mellanslag) genom kvällen. Programledarvyn visar facit, vilka som har svarat och ställningen.
+5. Ida trycker **Nästa** (eller mellanslag) genom kvällen. Programledarvyn visar facit och vilka som har svarat. Poängen är dolda tills hon kryssar i *Visa poäng*.
+6. Efter sista frågan kommer **Dags att rätta!** För varje fråga visas först frågan och sedan, när Ida trycker igen, rätt svar. Skrivna svar godkänner Ida i programledarvyn innan hon visar rätt svar. Hon klickar på ett svar för att växla mellan rätt och fel.
+7. När allt är rättat trycker hon på **Presentera vinnaren**, och efter det **Visa allas selfies**.
+8. När festen är slut trycker hon på **Radera allas selfies**.
+
+**Ljud:** Storskärmen spelar trumvirvel och fanfar. Klicka en gång i storskärmsfönstret (eller tryck F för helskärm), så slås ljudet på. Mobilerna plingar och buar vid rättningen. Be alla ha ljudet på.
 
 **Kan skärmen bara speglas?** Öppna i stället länken *storskärmen med tangentbordsstyrning* i programledarvyn och styr med mellanslag direkt på TV-bilden. Facit visas aldrig där innan svaret avslöjas.
 
@@ -81,13 +88,26 @@ Kritbokstäverna använder Cabin Sketch, ett fritt typsnitt (OFL-licens) som lig
 - **Vem bor här, flerval och sant eller falskt:** rätt svar ger 500–1 000 poäng. Ju snabbare, desto fler.
 - **Gissa siffran:** exakt rätt ger 1 000 poäng. Annars får den som är närmast 1 000, tvåan 750, trean 500 och fyran 250.
 - **Rätt ordning:** helt rätt ger 500–1 000 beroende på tid. Delvis rätt ger lite poäng för varje sak på rätt plats.
-- **Den som bor i hemmet** får en pokerface-skärm i stället för svarsknappar och varken plus eller minus på den frågan. Det fungerar när personen har valt sitt namn från listan.
+- **Skriv svaret / skriv namnet:** rätt svar ger 500–1 000 poäng beroende på tid. Små stavfel godkänns automatiskt. I Vem bor här räcker förnamnet, så länge ingen annan på listan har samma förnamn.
+- **Den som bor i hemmet** ser exakt samma skärm som alla andra, så ingen kan tjuvkika. Hen kan svara som vanligt, men svaret räknas inte, och hen får varken plus eller minus på den frågan. Det fungerar när personen har valt sitt namn från listan.
+
+## Bilderna på storskärmen
+
+Varje bild i Vem bor här kan visas på två sätt. Ändra för en bild i taget i redigeringsläget:
+- **Hela bilden** (standard): allt syns, och en suddig kopia av bilden fyller ut kanterna. Bra för stående mobilbilder.
+- **Fyll rutan:** bilden täcker hela rutan. Dra i förhandsvisningen för att välja utsnitt, och zooma med reglaget eller scrollhjulet.
+
+## Selfies
+
+Selfien tas med framkameran när man går med. Den går inte att välja från mobilens bilder. Bilderna sparas i Firebase tills Ida trycker på **Radera allas selfies** efter festen. Säger någon nej till kameran kan hen hoppa över och få en bokstavsbricka i stället.
 
 ## Om något krånglar
 
 - **En mobil dog eller laddades om:** öppna länken igen och välj samma namn. Mobilen frågar ”Är det du?” och personen fortsätter med sina poäng.
 - **Någon valde fel namn:** tryck *Fel namn?* i mobilen medan quizzet väntar på start. Ida kan också ta bort en spelare med ✕ i ställningen.
 - **Tiden räcker inte:** tryck **+10 s** i programledarvyn (eller `+`).
+- **Kameran startar inte:** sidan måste öppnas via https (GitHub Pages) och kameran måste tillåtas. På iPhone gör man det under Inställningar → Safari → Kamera.
+- **Ingen plingar:** be alla trycka på **🔊 Slå på ljudet** i mobilen. På iPhone kan tyst läge ibland stänga av ljudet.
 - **Allt behöver nollställas:** **Börja om** nollställer poängen men behåller spelarna.
 - **”Firebase svarar inte”:** kontrollera `databaseURL` i `config.js` och att reglerna är publicerade.
 - **”Bilden finns inte på den här datorn”:** storskärmen måste köras i samma webbläsare som quizzet byggdes i, eller så importerar du quizfilen först.
@@ -104,6 +124,8 @@ js/store.js             ← Firebase + testläge
 js/idb.js               ← lokal lagring av quiz och bilder
 js/admin.js, host.js, screen.js, play.js
 js/visuals.js           ← kritat hus, kritpilar och bildmosaik
+js/selfie.js            ← kamera och julfilter
+js/sound.js             ← pling, buu, trumvirvel och fanfar
 vendor/                 ← Firebase SDK och QR-kodsgenerator
 fonts/                  ← Cabin Sketch och Inter (OFL), plus eventuellt Publik
 ```

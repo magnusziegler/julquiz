@@ -111,7 +111,8 @@ button { cursor: pointer; }
 .tile.tile-in { animation: tilein .7s cubic-bezier(.2,.8,.2,1) both; }
 .tile.missing::after { content: "Bilden finns inte på den här datorn"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 24px; }
 .tile-inner { position: absolute; inset: 0; }
-.tile-inner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile-img { position: absolute; display: block; max-width: none; }
+.tile-bg { position: absolute; left: -8%; top: -8%; width: 116%; height: 116%; object-fit: cover; filter: blur(34px) brightness(.5) saturate(1.15); }
 .tile-inner.kb { animation: kb 40s ease-out forwards; }
 .tile-inner.kb2 { animation-name: kb2; }
 .tile-tag { position: absolute; left: 22px; top: 16px; font-size: 40px; transform: rotate(-3deg); }

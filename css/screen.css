@@ -183,3 +183,55 @@ body.idle { cursor: none; }
 .podium-spot.empty { visibility: hidden; }
 .final-rest { position: absolute; bottom: 36px; left: 0; right: 0; display: flex; justify-content: center; gap: 34px; font-size: 26px; font-weight: 600; animation: fadein 1s 3.6s both; }
 .final-rest b { color: var(--muted); }
+
+/* ---------------------------------------------------------- ljudtips */
+.sound-hint { position: fixed; left: 16px; bottom: 14px; z-index: 20; background: rgba(0,0,0,.72); color: #ddd; font: 600 14px var(--font); padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+body.idle .sound-hint { opacity: .35; }
+
+/* ---------------------------------------------------------- rättning */
+.qpill.grading { background: #f6b44b; color: #111; }
+.qtime.grading { grid-template-columns: auto 1fr auto auto; }
+.qtime.grading .qtime-label { color: #f6b44b; font-weight: 800; }
+.write-hint { display: flex; align-items: center; gap: 22px; font-size: 46px; font-weight: 700; color: #ddd; }
+.write-hint .pen { width: 92px; height: 92px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: 54px; }
+.top-answers { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; max-width: 1800px; }
+.top-ans { position: relative; min-height: 84px; padding: 0 100px 0 40px; font-size: 36px; font-weight: 700; animation: pop .45s cubic-bezier(.2,.9,.3,1.3) both; }
+.top-ans .count { position: absolute; right: 16px; top: calc(50% - 27px); min-width: 54px; height: 54px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.3); display: grid; place-items: center; font-size: 26px; font-weight: 800; }
+.top-ans:not(.is-correct) { opacity: .75; }
+.text-reveal { display: flex; flex-direction: column; align-items: center; gap: 26px; width: 100%; }
+.text-correct { font-size: 120px; animation: stamp .55s cubic-bezier(.2,.9,.3,1.2) both; --rot: -3deg; }
+.is-vbh .vbh-band .top-answers .top-ans { min-height: 96px; font-size: 40px; }
+
+/* stora meddelanden */
+.big-msg { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; }
+.big-title { font-size: 190px; margin: 0; animation: stamp .6s cubic-bezier(.2,.9,.3,1.2) both; }
+.big-sub { font-size: 40px; color: #ddd; font-weight: 600; max-width: 1400px; margin: 30px 0 0; }
+.pulse { animation: pulse2 1.4s ease-in-out infinite; }
+@keyframes pulse2 { 0%, 100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.06); opacity: 1; } }
+
+/* ---------------------------------------------------------- vinnare (selfies) */
+.final-title { font-size: 150px; margin: 46px 0 0; animation: none; transform: rotate(-3deg); transition: transform .4s; position: relative; z-index: 3; }
+.final-title.winner { animation: stamp .6s cubic-bezier(.2,.9,.3,1.2) both; --rot: -3deg; }
+.podium-spot { animation: none; transition: opacity .6s, transform .8s cubic-bezier(.2,.9,.3,1.2); }
+.podium-spot.waiting { opacity: 0; transform: translateY(80px) scale(.9); }
+.face { display: block; border-radius: 50%; object-fit: cover; border: 8px solid #fff; box-shadow: 0 16px 40px rgba(0,0,0,.55); background: #333; }
+.avatar.face { display: grid; }
+.pod-face { width: 210px; height: 210px; font-size: 70px; }
+.place-1 .pod-face { width: 300px; height: 300px; font-size: 100px; border-color: var(--green); }
+.place-1 .pod-block { height: 300px; }
+.place-2 .pod-block { height: 210px; }
+.place-3 .pod-block { height: 150px; }
+.final-rest { opacity: 0; transition: opacity 1s; animation: none; }
+.final-rest.show { opacity: 1; }
+
+/* ---------------------------------------------------------- galleri */
+.gallery { display: flex; flex-direction: column; align-items: center; padding-top: 34px; }
+.gallery-title { font-size: 110px; margin: 0 0 30px; transform: rotate(-2deg); }
+.gallery-wall { display: grid; gap: 26px 34px; max-width: 1800px; justify-content: center; justify-items: center; }
+.gallery-wall.dense { gap: 18px 20px; }
+.polaroid { background: #fff; padding: 14px 14px 10px; border-radius: 8px; transform: rotate(var(--rot)); box-shadow: 0 14px 30px rgba(0,0,0,.5); animation: dropin .6s cubic-bezier(.2,.9,.3,1.2) both; }
+.polaroid .face { width: 220px; height: 220px; border-radius: 4px; border: 0; box-shadow: none; font-size: 80px; }
+.pol-name { color: #222; font: 700 26px var(--font); text-align: center; margin-top: 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-wall.dense .polaroid .face { width: 150px; height: 150px; font-size: 54px; }
+.gallery-wall.dense .pol-name { font-size: 20px; max-width: 150px; }
+@keyframes dropin { from { opacity: 0; transform: translateY(-60px) rotate(var(--rot)) scale(1.1); } to { opacity: 1; transform: rotate(var(--rot)); } }
