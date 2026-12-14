@@ -4,17 +4,22 @@
 let ctx = null;
 let master = null;
 
+function ensureCtx() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0.9;
+    master.connect(ctx.destination);
+  }
+  return ctx;
+}
+
 export function unlockAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}  // iPhone: spela även i tyst läge
   try {
-    if (!ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      ctx = new AC();
-      master = ctx.createGain();
-      master.gain.value = 0.9;
-      master.connect(ctx.destination);
-    }
+    if (!ensureCtx()) return;
     if (ctx.state !== 'running') ctx.resume();
     // tom buffert "låser upp" ljudet på äldre iPhones
     const b = ctx.createBuffer(1, 1, 22050);
@@ -170,4 +175,49 @@ export function fanfare() {
   brass(C2, t + 0.56, 0.5);
   brass(G, t + 1.1, 0.2); brass(C2, t + 1.32, 1.4);
   [C, E, G].forEach(f => brass(f, t + 1.32, 1.4));
+}
+
+/* ------------------------------------------------------------ egna ljud (ljudbanken) */
+
+const pools = { ok: [], part: [], bad: [] };
+const lastPick = {};
+
+/** Lägger till en ljudfil (ArrayBuffer) i en grupp: ok, part eller bad. */
+export async function addCustomSound(kind, arrayBuffer) {
+  if (!pools[kind] || !ensureCtx()) return false;
+  try {
+    const buf = await ctx.decodeAudioData(arrayBuffer);
+    pools[kind].push(buf);
+    return true;
+  } catch (e) {
+    console.warn('Kunde inte läsa en ljudfil', e);
+    return false;
+  }
+}
+
+export const customCount = kind => pools[kind]?.length || 0;
+
+function playBuffer(b) {
+  const s = ctx.createBufferSource();
+  s.buffer = b;
+  s.connect(master);
+  s.start(now());
+}
+
+/**
+ * Reaktionsljud vid rättningen. kind: ok, part, bad, none, skip.
+ * Slumpar bland egna ljud i gruppen (aldrig samma två gånger i rad), annars inbyggda ljud.
+ */
+export function reaction(kind) {
+  if (!audioReady()) return;
+  const k = kind === 'none' ? 'bad' : kind;
+  const pool = pools[k];
+  if (pool && pool.length) {
+    let i = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && i === lastPick[k]) i = (i + 1) % pool.length;
+    lastPick[k] = i;
+    playBuffer(pool[i]);
+    return;
+  }
+  ({ ok: pling, part: plong, bad: buu, skip: ding })[k]?.();
 }

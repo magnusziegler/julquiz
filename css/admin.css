@@ -143,3 +143,11 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .tile.adjustable { cursor: grab; outline: 6px solid rgba(0,200,0,.6); outline-offset: -6px; }
 .tile.adjustable:active { cursor: grabbing; }
 .q-badge.t-text { background: #24343f; color: #a9d6f5; }
+
+.sound-bank { display: flex; flex-direction: column; gap: 10px; }
+.sound-row { background: var(--surface); border: 2px dashed transparent; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s; }
+.sound-row.over { border-color: var(--green); }
+.sound-head { display: flex; gap: 10px; align-items: baseline; }
+.sound-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sound-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border-radius: 999px; padding: 3px 4px 3px 3px; font-size: .9em; }
+.sound-chip .icon-btn { width: 26px; height: 26px; font-size: .75em; }

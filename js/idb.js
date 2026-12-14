@@ -114,10 +114,11 @@ export async function importImageFile(quizId, file, maxSide = 1920) {
 
 /* ---------------- export / import ---------------- */
 
-const blobToDataURL = b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); });
+export const blobToDataURL = b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); });
 
 function imageIdsOf(quiz) {
   const ids = new Set();
+  for (const k of ['ok', 'part', 'bad']) for (const s of quiz.sounds?.[k] || []) if (s?.id) ids.add(s.id);
   for (const q of quiz.questions || []) {
     for (const im of q.images || []) if (im && im.id) ids.add(im.id);
     if (q.image && q.image.id) ids.add(q.image.id);
@@ -149,6 +150,20 @@ export async function importQuiz(data) {
     for (const im of q.images || []) if (im && map[im.id]) im.id = map[im.id];
     if (q.image && map[q.image.id]) q.image.id = map[q.image.id];
   }
+  for (const k of ['ok', 'part', 'bad']) for (const s of quiz.sounds?.[k] || []) if (map[s.id]) s.id = map[s.id];
   await saveQuiz(quiz);
   return quiz;
+}
+
+/** Bilden nedskalad (för mobilerna), som data-URL. */
+export async function imageDataURL(id, maxSide = 1280, quality = 0.8) {
+  const rec = await getImage(id);
+  if (!rec?.blob) return null;
+  const bmp = await createImageBitmap(rec.blob);
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', quality);
 }

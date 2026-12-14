@@ -164,7 +164,7 @@ export function mosaicRects(n, w, h, g = 10) {
  * images: [{id,w,h,kind,note,fit,pos,zoom}], getURL: id → Promise<url>
  * Varje ruta får tile._img, tile._rect och tile._im (används för att dra i utsnittet).
  */
-export function renderMosaic(images, W, H, getURL, { gap = 10, kenburns = false, notes = true, stagger = true, reserveTop = 0 } = {}) {
+export function renderMosaic(images, W, H, getURL, { gap = 10, kenburns = false, notes = true, stagger = true, reserveTop = 0, noteScale = 1 } = {}) {
   const list = (images || []).slice(0, 4);
   const wrap = h('div', { class: 'mosaic', style: { width: W + 'px', height: H + 'px' } });
   const rects = mosaicRects(list.length, W, H, gap);
@@ -188,7 +188,7 @@ export function renderMosaic(images, W, H, getURL, { gap = 10, kenburns = false,
     if (bg) inner.append(bg);
     inner.append(img);
     if (notes && im.note) {
-      const nl = noteLayer({ w: r.w, h: r.h }, place, im.note, 1, { safeTop: Math.max(0, reserveTop - r.y) });
+      const nl = noteLayer({ w: r.w, h: r.h }, place, im.note, noteScale, { safeTop: Math.max(0, reserveTop - r.y) });
       if (nl) inner.append(nl);
     }
     tile.append(inner);

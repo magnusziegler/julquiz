@@ -101,8 +101,31 @@ export function groupTextAnswers(q, pub, answers, players, overrides = {}, roste
   return [...groups.values()].sort((x, y) => y.n - x.n || x.a.localeCompare(y.a, 'sv'));
 }
 
+/** Bildinfo som mobilerna behöver i mobilläget (själva bilderna hämtas separat). */
+const pickIm = im => (im && im.id ? {
+  id: im.id, w: im.w || 1600, h: im.h || 1200, kind: im.kind || 'inne', note: im.note || null,
+  fit: im.fit || 'hela', pos: im.pos || null, zoom: im.zoom || 1,
+} : null);
+
+/** Alla bild-id:n i ett quiz. */
+export function mediaIds(quiz) {
+  const ids = new Set();
+  for (const q of quiz.questions || []) {
+    for (const im of q.images || []) if (im?.id) ids.add(im.id);
+    if (q.image?.id) ids.add(q.image.id);
+  }
+  return [...ids];
+}
+
 /** Det som mobilerna och storskärmen får veta när frågan visas (inget facit). */
 export function buildPublic(q, roster, players) {
+  const pub = buildPublicCore(q, roster, players);
+  if (q.type === 'vbh') pub.images = (q.images || []).slice(0, 4).map(pickIm).filter(Boolean);
+  else if (q.image?.id) pub.image = pickIm(q.image);
+  return pub;
+}
+
+function buildPublicCore(q, roster, players) {
   switch (q.type) {
     case 'vbh': {
       const skip = Object.entries(players || {})
@@ -465,6 +488,17 @@ export class Driver {
     await this.store.update(this.base, updates);
   }
 
+  /** Var visas quizzet: 'tv' (storskärm) eller 'phone' (alla ser allt i mobilen). */
+  async setView(view) {
+    if (!this.state) return;
+    await this.writeState({ view });
+  }
+
+  async deleteMedia() {
+    await this.store.set(this.base + '/qlog/media', null);
+    try { localStorage.removeItem('julquiz_media_' + this.code); } catch {}
+  }
+
   async kick(pid) {
     await this.store.update(this.base, { [`players/${pid}`]: null, [`online/${pid}`]: null, [`selfies/${pid}`]: null });
   }
@@ -479,8 +513,9 @@ export class Driver {
 
   async restart() {
     const upd = { answers: null, state: this.makeState({ phase: 'lobby', q: -1, pub: null, result: null }) };
-    const log = (await this.store.get(this.base + '/qlog')) || {};
-    for (const k of Object.keys(log)) upd[`qlog/${k}`] = null;
+    // Frågeloggen nollställs, men bilderna till mobilerna (qlog/media) ligger kvar
+    const n = Math.max(this.state?.total || 0, (this.quiz.questions || []).length);
+    for (let i = 0; i < n; i++) upd[`qlog/q${i}`] = null;
     for (const pid of Object.keys(this.players)) {
       upd[`players/${pid}/score`] = 0;
       upd[`players/${pid}/last`] = null;
@@ -492,7 +527,7 @@ export class Driver {
 }
 
 /** Skapar ett nytt spel och returnerar spelkoden. */
-export async function createGame(store, quiz, codeFn) {
+export async function createGame(store, quiz, codeFn, sounds = null) {
   let code;
   for (let i = 0; i < 12; i++) {
     code = codeFn();
@@ -500,8 +535,8 @@ export async function createGame(store, quiz, codeFn) {
     if (!exists) break;
   }
   await store.update(`games/${code}`, {
-    meta: { title: quiz.title || '', roster: quiz.roster || [], quizId: quiz.id, createdAt: store.ts() },
-    state: { step: 0, phase: 'lobby', q: -1, total: (quiz.questions || []).length, title: quiz.title || '' },
+    meta: { title: quiz.title || '', roster: quiz.roster || [], quizId: quiz.id, createdAt: store.ts(), sounds: sounds || null },
+    state: { step: 0, phase: 'lobby', q: -1, view: 'tv', total: (quiz.questions || []).length, title: quiz.title || '' },
   });
   return code;
 }

@@ -1,7 +1,7 @@
 // Idas läge: bygg quizzet, testa det och starta det på festen.
 
 import { $, h, uid, debounce, gameCode, TYPE_LABEL, parseNumber, norm } from './util.js';
-import { listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, importImageFile, imageURL, exportQuiz, importQuiz } from './idb.js';
+import { listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, importImageFile, imageURL, exportQuiz, importQuiz, putImage, getImage, blobToDataURL } from './idb.js';
 import { DEFAULT_TIME, vbhOptions, questionWarnings, validateQuiz, createGame } from './engine.js';
 import { openStore, hasFirebase } from './store.js';
 import { houseIcon, renderMosaic, noteLayer, placeImage, applyPlacement } from './visuals.js';
@@ -150,12 +150,26 @@ async function startGame(q, local) {
   let code;
   try {
     const store = await openStore(local ? 'local' : 'firebase');
-    code = await withTimeout(createGame(store, q, gameCode), 10000, 'Firebase svarar inte. Kolla databaseURL i config.js.');
+    const sounds = await soundPayload(q, local);
+    code = await withTimeout(createGame(store, q, gameCode, sounds), 30000, 'Firebase svarar inte. Kolla databaseURL i config.js.');
   } catch (e) {
     alert('Kunde inte skapa spelet: ' + (e.message || e) + '\n\nKolla att säkerhetsreglerna är inklistrade i Firebase (README, steg 1).');
     return;
   }
   location.href = `host.html?game=${code}&quiz=${q.id}${local ? '&local=1' : ''}`;
+}
+
+/** Ljudbankens filer, för att skicka med spelet till mobilerna. I testläget räcker id:n. */
+async function soundPayload(q, local) {
+  const out = {};
+  for (const k of ['ok', 'part', 'bad']) {
+    for (const s of q.sounds?.[k] || []) {
+      if (local) { out[s.id] = { k, n: s.name }; continue; }
+      const rec = await getImage(s.id);
+      if (rec?.blob) out[s.id] = { k, n: s.name, d: await blobToDataURL(rec.blob) };
+    }
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /* =========================================================== redigerare */
@@ -372,10 +386,72 @@ function settingsForm() {
         h('button', { class: 'btn small ghost', onclick: () => setAll('text') }, 'Skriv namnet själv'),
         modeInfo),
       'Ändrar alla Vem bor här-frågor på en gång. Du kan också välja per fråga.'),
+    soundBank(),
     field('Säkerhetskopia',
       h('div', { class: 'row' }, h('button', { class: 'btn small ghost', onclick: () => doExport(quiz) }, 'Exportera quizfil')),
       'Filen innehåller frågorna och bilderna. Importera den på en annan dator om quizzet ska köras där.'),
   );
+}
+
+/* ---------- ljudbank ---------- */
+
+const SOUND_GROUPS = [
+  ['ok', 'Rätt svar', 'T.ex. airhorn, ”let’s go”, applåd, kassaapparat'],
+  ['part', 'Nästan rätt', 'T.ex. ba dum tss, ”oooh”'],
+  ['bad', 'Fel svar', 'T.ex. vine boom, bruh, metallrör, sorglig fiol, sorglig trombon'],
+];
+const MAX_SOUND_BYTES = 400 * 1024;
+let previewAudio = null;
+
+function soundBank() {
+  quiz.sounds = quiz.sounds || { ok: [], part: [], bad: [] };
+  const box = h('div', { class: 'sound-bank' });
+  const total = () => ['ok', 'part', 'bad'].reduce((n, k) => n + (quiz.sounds[k] || []).length, 0);
+
+  async function addFiles(kind, files) {
+    for (const f of files) {
+      if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|wav|ogg)$/i.test(f.name)) { alert(`”${f.name}” är ingen ljudfil.`); continue; }
+      if (f.size > MAX_SOUND_BYTES) { alert(`”${f.name}” är för stor (${Math.round(f.size / 1024)} kB). Max 400 kB per ljud – meme-ljud är oftast bara ett par sekunder.`); continue; }
+      if (/\.(ogg|webm)$/i.test(f.name)) alert(`”${f.name}” kanske inte spelas på iPhone. MP3 fungerar överallt.`);
+      const id = await putImage(quiz.id, f, 0, 0);
+      (quiz.sounds[kind] = quiz.sounds[kind] || []).push({ id, name: f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 40) });
+    }
+    changed({ side: false });
+    render();
+  }
+
+  async function play(id) {
+    const rec = await getImage(id);
+    if (!rec) return;
+    previewAudio?.pause();
+    previewAudio = new Audio(URL.createObjectURL(rec.blob));
+    previewAudio.play().catch(() => {});
+  }
+
+  function render() {
+    box.replaceChildren(...SOUND_GROUPS.map(([k, label, ex]) => {
+      const list = quiz.sounds[k] || [];
+      const input = h('input', { type: 'file', accept: 'audio/*,.mp3,.m4a,.wav', multiple: true, hidden: true, onchange: e => addFiles(k, [...e.target.files]) });
+      const row = h('div', {
+        class: 'sound-row',
+        ondragover: e => { e.preventDefault(); row.classList.add('over'); },
+        ondragleave: () => row.classList.remove('over'),
+        ondrop: e => { e.preventDefault(); row.classList.remove('over'); addFiles(k, [...e.dataTransfer.files]); },
+      },
+        h('div', { class: 'sound-head' }, h('b', {}, label), h('span', { class: 'muted small' }, list.length ? `${list.length} ljud, slumpas` : 'Inbyggt ljud används')),
+        h('div', { class: 'sound-chips' },
+          list.map((s, i) => h('span', { class: 'sound-chip' },
+            h('button', { class: 'icon-btn', title: 'Lyssna', onclick: () => play(s.id) }, '▶'),
+            h('span', {}, s.name),
+            h('button', { class: 'icon-btn danger', title: 'Ta bort', onclick: () => { list.splice(i, 1); changed({ side: false }); render(); } }, '✕'))),
+          h('button', { class: 'btn small ghost', onclick: () => input.click() }, '+ Lägg till ljud'), input),
+        h('p', { class: 'field-help' }, ex));
+      return row;
+    }));
+  }
+  render();
+  return field('Ljud vid rättningen', box,
+    'Dra in egna ljudfiler (MP3, max 400 kB styck). Mobilen slumpar bland ljuden i gruppen när rätt svar visas. Gratis och lagliga meme-ljud finns på pixabay.com/sound-effects och freesound.org (filtrera på licensen CC0). Sök till exempel på ”vine boom”, ”bruh”, ”airhorn”, ”metal pipe” eller ”sad violin”. Tomma grupper får de inbyggda ljuden.');
 }
 
 /* ---------- Vem bor här ---------- */

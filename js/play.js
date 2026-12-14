@@ -3,8 +3,9 @@
 
 import { $, h, params, uid, norm, rankPlayers, fmtPts, fmtClock, fmtNum, ordinal, TYPE_LABEL, avatar, parseNumber, pick } from './util.js';
 import { openStore, modeFromUrl } from './store.js';
-import { houseIcon, confetti } from './visuals.js';
-import { unlockAudio, audioReady, pling, plong, buu, ding, fanfare } from './sound.js';
+import { houseIcon, confetti, renderMosaic } from './visuals.js';
+import { unlockAudio, audioReady, ding, fanfare, drumroll, reaction, addCustomSound } from './sound.js';
+import { getImage, imageURL } from './idb.js';
 import { FILTERS, startCamera, stopCamera, snap, drawFilter, drawGuide } from './selfie.js';
 
 const P = params();
@@ -50,7 +51,7 @@ function codeEntry(err) {
   app.replaceChildren(h('div', { class: 'ph center' },
     houseIcon(110),
     h('h1', { class: 'chalk ph-title' }, 'Julquiz'),
-    err ? h('p', { class: 'err' }, err) : h('p', { class: 'muted' }, 'Skriv koden som syns på storskärmen'),
+    err ? h('p', { class: 'err' }, err) : h('p', { class: 'muted' }, 'Skriv koden som Ida visar'),
     input,
     h('button', { class: 'pill big-pill primary', onclick: go }, 'Gå med')));
   input.focus();
@@ -74,6 +75,7 @@ async function start() {
     meta = v;
     metaLoaded = true;
     if (!v) { codeEntry(`Hittar inget quiz med koden ${code}.`); return; }
+    loadSounds(v.sounds);
     render();
   });
   store.on(base + '/state', v => { state = v; render(); });
@@ -97,6 +99,76 @@ async function start() {
 }
 
 function me() { return pid ? players[pid] : null; }
+
+/* ---------- mobilläget: allt som annars visas på storskärmen ---------- */
+
+const isPhone = () => state?.view === 'phone';
+const lookHint = () => (isPhone() ? 'Rätt svar kommer snart…' : 'Titta på storskärmen…');
+
+const mediaCache = new Map();
+function mediaURL(id) {
+  if (!mediaCache.has(id)) {
+    mediaCache.set(id, mode === 'local'
+      ? imageURL(id).catch(() => null)
+      : store.get(`${base}/qlog/media/${id}`)
+        .then(d => {
+          const ok = typeof d === 'string' && d.startsWith('data:image/');
+          if (!ok) mediaCache.delete(id); // inte uppladdad än – försök igen nästa gång
+          return ok ? d : null;
+        })
+        .catch(() => { mediaCache.delete(id); return null; }));
+  }
+  return mediaCache.get(id);
+}
+const mediaList = pub => (pub.type === 'vbh' ? (pub.images || []) : pub.image ? [pub.image] : []);
+const prefetch = pub => mediaList(pub || {}).forEach(im => mediaURL(im.id));
+
+/** Bilderna för en fråga, som svepbara bilder i mobilen. */
+function mediaBlock(pub, overlay = null) {
+  const ims = mediaList(pub);
+  if (!ims.length) return null;
+  const W = Math.min(window.innerWidth, 480) - 36;
+  const H = Math.round(Math.min(W * (pub.type === 'vbh' ? 0.95 : 0.6), window.innerHeight * (pub.type === 'vbh' ? 0.4 : 0.27)));
+  const track = h('div', { class: 'ph-media-track' });
+  for (const im of ims) {
+    track.append(h('div', { class: 'ph-slide', style: { width: W + 'px', height: H + 'px' } },
+      renderMosaic([im], W, H, mediaURL, { gap: 0, stagger: false, noteScale: 0.6 })));
+  }
+  const chip = ims.length > 1 ? h('span', { class: 'ph-count' }, `1/${ims.length} · svep ›`) : null;
+  if (chip) {
+    track.addEventListener('scroll', () => {
+      const i = Math.round(track.scrollLeft / (W + 10));
+      chip.textContent = `${i + 1}/${ims.length}` + (i + 1 < ims.length ? ' · svep ›' : '');
+    }, { passive: true });
+  }
+  return h('div', { class: 'ph-media' }, h('div', { class: 'ph-media-frame', style: { height: H + 'px' } }, track, overlay, chip));
+}
+
+let selfiesCache = null;
+async function loadSelfies() {
+  if (!selfiesCache) selfiesCache = (await store.get(`${base}/selfies`).catch(() => null)) || {};
+  return selfiesCache;
+}
+function faceOf(p, sf, cls) {
+  const src = sf?.[p.pid];
+  if (src && /^data:image\/(jpeg|png|webp);base64,/.test(src)) return h('img', { class: 'face ' + cls, src, alt: '' });
+  return avatar(p.name, 'face ' + cls);
+}
+
+// Egna ljud från Idas ljudbank. I testläget läses filerna direkt från webbläsarens lagring.
+let soundsLoaded = false;
+async function loadSounds(list) {
+  if (soundsLoaded || !list) return;
+  soundsLoaded = true;
+  for (const [sid, s] of Object.entries(list)) {
+    try {
+      let ab = null;
+      if (s?.d && /^data:(audio\/|application\/octet-stream)/.test(s.d)) ab = await (await fetch(s.d)).arrayBuffer();
+      else if (mode === 'local') { const rec = await getImage(sid); if (rec?.blob) ab = await rec.blob.arrayBuffer(); }
+      if (ab) await addCustomSound(s.k, ab);
+    } catch (e) { console.warn('Ljud kunde inte laddas', e); }
+  }
+}
 
 function myRank() {
   const r = rankPlayers(players);
@@ -123,15 +195,17 @@ function keyFor() {
   if (!meta || !state) return 'wait';
   if (!pid || !players[pid]) return 'join';
   const s = state;
+  const v = '@' + (s.view || 'tv');
   switch (s.phase) {
-    case 'lobby': return selfieState === 'need' ? 'selfie' : 'lobby';
-    case 'question': return (store.now() < s.startAt ? 'intro' : 'q') + s.q + ':' + s.startAt;
-    case 'closed': return 'q' + s.q + ':' + s.startAt;
-    case 'gradeintro': return 'gradeintro';
-    case 'review': return 'review' + s.q;
-    case 'reveal': return 'reveal' + s.q;
-    case 'graded': return 'graded';
-    case 'final': case 'gallery': return 'final';
+    case 'lobby': return (selfieState === 'need' ? 'selfie' : 'lobby') + v;
+    case 'question': return (store.now() < s.startAt ? 'intro' : 'q') + s.q + ':' + s.startAt + v;
+    case 'closed': return 'q' + s.q + ':' + s.startAt + v;
+    case 'gradeintro': return 'gradeintro' + v;
+    case 'review': return 'review' + s.q + v;
+    case 'reveal': return 'reveal' + s.q + v;
+    case 'graded': return 'graded' + v;
+    case 'final': return 'final' + v;
+    case 'gallery': return (s.view === 'phone' ? 'gallery' : 'final') + v;
   }
   return 'wait';
 }
@@ -141,8 +215,8 @@ function render(fromPlayers = false) {
   if (key !== screenKey) {
     screenKey = key;
     view?.destroy?.();
-    const k = key.replace(/[\d:]+$/, '');
-    const fn = { wait: waitView, join: joinView, selfie: selfieView, lobby: lobbyView, intro: introView, q: questionView, gradeintro: gradeIntroView, review: reviewView, reveal: revealView, graded: gradedView, final: finalView }[k] || waitView;
+    const k = key.split('@')[0].replace(/[\d:]+$/, '');
+    const fn = { wait: waitView, join: joinView, selfie: selfieView, lobby: lobbyView, intro: introView, q: questionView, gradeintro: gradeIntroView, review: reviewView, reveal: revealView, graded: gradedView, final: finalView, gallery: galleryView }[k] || waitView;
     view = fn();
     app.replaceChildren(view.el);
     window.scrollTo(0, 0);
@@ -353,7 +427,7 @@ function lobbyView() {
     myFace(''),
     h('h1', { class: 'chalk ph-title' }, 'Du är med!'),
     h('p', { class: 'lead' }, me().name),
-    h('p', { class: 'muted' }, 'Quizzet börjar snart. Titta på storskärmen.'),
+    h('p', { class: 'muted' }, isPhone() ? 'Quizzet börjar snart. Allt syns här i mobilen.' : 'Quizzet börjar snart. Titta på storskärmen.'),
     h('p', { class: 'muted small' }, n),
     h('div', { class: 'row' },
       h('button', { class: 'linkish', onclick: () => { selfieState = 'need'; render(); } }, 'Ta om selfien'),
@@ -377,12 +451,13 @@ async function leave() {
 function introView() {
   const s = state, pub = s.pub || {};
   navigator.vibrate?.(40);
+  if (isPhone()) prefetch(pub);
   return {
     el: h('div', { class: 'ph center intro' },
       pub.type === 'vbh' ? houseIcon(120) : null,
       h('div', { class: 'chalk ph-big' }, `Fråga ${s.q + 1}`),
       h('div', { class: 'label-green big-label' }, TYPE_LABEL[pub.type] || ''),
-      h('p', { class: 'muted' }, 'Titta på storskärmen'),
+      h('p', { class: 'muted' }, isPhone() ? 'Gör dig redo!' : 'Titta på storskärmen'),
       foot(`Fråga ${s.q + 1} av ${s.total}`)),
   };
 }
@@ -408,7 +483,9 @@ function questionView() {
       ? h('div', { class: 'ph-card-vbh' }, h('div', { class: 'chalk vbh-q' }, 'Vem bor här?'), pub.hint ? h('p', { class: 'hint' }, pub.hint) : null)
       : h('div', { class: 'ph-q' }, pub.text));
 
-  const el = h('div', { class: 'ph qphase' },
+  if (isPhone()) card.classList.add('compact');
+  const el = h('div', { class: 'ph qphase' + (isPhone() ? ' phone-view' : '') },
+    isPhone() ? mediaBlock(pub) : null,
     card,
     h('div', { class: 'ph-time' }, h('span', {}, 'Tid kvar'), h('div', { class: 'timebar' }, bar), clock),
     area, status,
@@ -553,15 +630,23 @@ function myAnswerLine(qi, pub) {
   return out;
 }
 
+function optionsRecap(pub) {
+  if (pub.mode === 'choice' && pub.options?.length) return h('div', { class: 'recap' }, pub.options.map(o => h('span', { class: 'pill recap-pill' }, String(o))));
+  return null;
+}
+
 function reviewView() {
   const s = state, pub = s.pub || {};
+  const phone = isPhone();
   return {
-    el: h('div', { class: 'ph center review' },
+    el: h('div', { class: 'ph center review' + (phone ? ' phone-view' : '') },
       h('div', { class: 'label-green' }, `Rättning · fråga ${s.q + 1} av ${s.total}`),
-      pub.type === 'vbh' ? h('div', { class: 'chalk ph-big' }, 'Vem bor här?') : h('h2', { class: 'review-q' }, pub.text),
+      phone ? mediaBlock(pub) : null,
+      pub.type === 'vbh' ? h('div', { class: 'chalk ' + (phone ? 'vbh-q' : 'ph-big') }, 'Vem bor här?') : h('h2', { class: 'review-q' }, pub.text),
+      phone ? optionsRecap(pub) : null,
       myAnswerLine(s.q, pub),
       h('div', { class: 'drum' }, '🥁'),
-      h('p', { class: 'muted' }, 'Titta på storskärmen…'),
+      h('p', { class: 'muted' }, lookHint()),
       soundButton()),
   };
 }
@@ -592,14 +677,20 @@ function revealView() {
     const title = kind ? pick(kind === 'ok' && pub.type === 'vbh' ? [...LINES.ok, ...LINES.okVbh] : LINES[kind]) : 'Rättar…';
     if (kind && !played) {
       played = true;
-      ({ ok: pling, part: plong, bad: buu, none: buu, skip: ding })[kind]?.();
+      reaction(kind);
       navigator.vibrate?.(kind === 'ok' ? [30, 40, 30] : kind === 'bad' || kind === 'none' ? [200] : 30);
     }
-    wrap.className = 'ph center reveal ' + cls;
+    const phone = isPhone();
+    wrap.className = 'ph center reveal ' + cls + (phone ? ' phone-view' : '');
+    const nametag = phone && pub.type === 'vbh' && r.resident
+      ? h('div', { class: 'ph-nametag' }, h('div', { class: 'chalk keepcase' }, r.resident), h('div', { class: 'chalk sub' }, 'bor här!'))
+      : null;
     wrap.replaceChildren(
+      phone ? mediaBlock(pub, nametag) : null,
       h('div', { class: 'res-icon' }, icon),
       h('h1', { class: 'res-title' }, title),
       correctLine(pub, r),
+      phone ? statLine(s.q) : null,
       mine && !mine.none && !mine.skip && mine.v != null && pub.type !== 'order'
         ? h('p', { class: 'my-answer' }, h('span', { class: 'muted' }, 'Du svarade: '), h('b', {}, pub.type === 'num' ? fmtNum(mine.v) + (pub.unit ? ' ' + pub.unit : '') : String(mine.v)))
         : null,
@@ -616,13 +707,14 @@ function gradedView() {
       h('h1', { class: 'chalk ph-big' }, 'Allt är rättat!'),
       h('p', { class: 'lead' }, 'Vem vann?'),
       h('div', { class: 'drum' }, '🥁'),
-      h('p', { class: 'muted' }, 'Titta på storskärmen.')),
+      h('p', { class: 'muted' }, isPhone() ? 'Vinnaren presenteras snart här i mobilen.' : 'Titta på storskärmen.')),
   };
 }
 
 /* ------------------------------------------------------------ slut */
 
 function finalView() {
+  if (isPhone()) return finalPhoneView();
   const wrap = h('div', { class: 'ph center final' });
   let stop = null, celebrated = false;
   function build() {
@@ -644,4 +736,76 @@ function finalView() {
   wrap.append(h('div', { class: 'drum' }, '🥁'), h('p', { class: 'muted' }, 'Titta på storskärmen…'));
   const t = setTimeout(build, state.phase === 'gallery' ? 0 : 3400);
   return { el: wrap, update: () => { if (wrap.querySelector('.mini-top')) build(); }, destroy: () => { clearTimeout(t); stop?.(); } };
+}
+
+/** "3 av 7 hade rätt" – räknas från allas senaste resultat (de som bor i hemmet räknas inte). */
+function statLine(qi) {
+  const lasts = Object.values(players).map(p => p.last).filter(l => l && l.q === qi && !l.skip);
+  if (!lasts.length) return null;
+  const ok = lasts.filter(l => l.ok).length;
+  return h('p', { class: 'stat-line' }, ok === 0 ? 'Ingen hade rätt!' : ok === lasts.length ? 'Alla hade rätt!' : `${ok} av ${lasts.length} hade rätt`);
+}
+
+/* ------------------------------------------------------------ vinnare och galleri i mobilläget */
+
+function myPlacement() {
+  const r = myRank();
+  const won = r?.rank === 1;
+  return h('div', { class: 'my-place' },
+    h('div', { class: 'chalk ph-big keepcase' }, won ? 'DU VANN!' : r ? `DU KOM ${ordinal(r.rank)}!` : 'SLUT!'),
+    h('div', { class: 'res-pts' }, fmtPts(me()?.score || 0) + ' poäng'),
+    r && r.list.length > 3 ? h('ol', { class: 'mini-top', start: 4 }, r.list.slice(3, 10).map(p => h('li', { class: p.pid === pid ? 'me' : '' }, h('span', {}, p.rank + '.'), h('span', { class: 'nm' }, p.name), h('b', {}, fmtPts(p.score))))) : null,
+    h('p', { class: 'muted' }, 'Tack för att du var med. God jul!'));
+}
+
+function finalPhoneView() {
+  const ranking = rankPlayers(players);
+  const won = myRank()?.rank === 1;
+  const canvas = h('canvas', { class: 'ph-confetti', width: 400, height: 800 });
+  const title = h('h1', { class: 'chalk ph-big final-title-ph' }, 'Och vinnaren är…');
+  const podium = h('div', { class: 'ph-podium' });
+  const after = h('div', { class: 'after' });
+  const wrap = h('div', { class: 'ph center final phone-view' }, canvas, title, podium, after);
+  const timers = [];
+  let stop = null, dead = false;
+  const instant = state.phase === 'gallery';
+  loadSelfies().then(sf => {
+    if (dead) return;
+    const spot = (p, place) => p
+      ? h('div', { class: `pp-spot place-${place}` + (instant ? '' : ' waiting') },
+        faceOf(p, sf, 'pp-face'),
+        h('div', { class: 'pp-name' }, p.name),
+        h('div', { class: 'pp-score' }, fmtPts(p.score)),
+        h('div', { class: 'pp-block' }, h('span', { class: 'chalk' }, String(p.rank))))
+      : h('div', { class: `pp-spot place-${place} empty` });
+    const s1 = spot(ranking[0], 1), s2 = spot(ranking[1], 2), s3 = spot(ranking[2], 3);
+    podium.append(s2, s1, s3);
+    const finish = () => {
+      title.textContent = ranking[0] ? `Grattis ${ranking[0].name}!` : 'Grattis!';
+      title.classList.add('winner');
+      [s1, s2, s3].forEach(x => x.classList.remove('waiting'));
+      after.replaceChildren(myPlacement());
+      stop = confetti(canvas, { count: won ? 90 : 45 });
+    };
+    if (instant) { finish(); return; }
+    drumroll(3.4);
+    timers.push(setTimeout(() => s3.classList.remove('waiting'), 1100));
+    timers.push(setTimeout(() => s2.classList.remove('waiting'), 2200));
+    timers.push(setTimeout(() => { fanfare(); finish(); }, 3400));
+  });
+  return { el: wrap, destroy: () => { dead = true; timers.forEach(clearTimeout); stop?.(); } };
+}
+
+function galleryView() {
+  const ranking = rankPlayers(players);
+  const grid = h('div', { class: 'ph-gallery' });
+  loadSelfies().then(sf => {
+    ranking.forEach((p, i) => grid.append(h('div', { class: 'ph-polaroid', style: { '--rot': (((i * 37) % 7) - 3) + 'deg', animationDelay: i * 70 + 'ms' } },
+      faceOf(p, sf, 'pol-face'), h('div', { class: 'pol-name' }, p.name))));
+  });
+  return {
+    el: h('div', { class: 'ph center gallery-ph' },
+      h('h1', { class: 'chalk ph-title' }, 'God jul, alla tomtar!'),
+      grid, myPlacement()),
+  };
 }

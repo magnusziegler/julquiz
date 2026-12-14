@@ -3,9 +3,10 @@
 
 import { $, h, params, rankPlayers, fmtPts, fmtClock, fmtNum, TYPE_LABEL, avatar } from './util.js';
 import { openStore, modeFromUrl } from './store.js';
-import { getQuiz, imageURL } from './idb.js';
-import { Driver } from './engine.js';
+import { getQuiz, imageURL, imageDataURL } from './idb.js';
+import { Driver, mediaIds } from './engine.js';
 import { houseIcon } from './visuals.js';
+import qrcode from '../vendor/qrcode.mjs';
 
 const P = params();
 const code = (P.get('game') || '').toUpperCase();
@@ -29,8 +30,54 @@ const playURL = new URL(`play.html?g=${code}${extra}`, location.href).href;
 let raf = 0;
 function scheduleRender() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderAll(); }); }
 
-const driver = new Driver(store, code, quiz, () => scheduleRender());
+const driver = new Driver(store, code, quiz, () => { scheduleRender(); if (driver.state?.view === 'phone') ensureMedia(); });
 driver.start();
+
+/* ------------------------------------------------------------ bilder till mobilerna (mobilläget) */
+
+const mediaKey = 'julquiz_media_' + code;
+let mediaDone = new Set();
+try { mediaDone = new Set(JSON.parse(localStorage.getItem(mediaKey) || '[]')); } catch {}
+const allMedia = mediaIds(quiz);
+let mediaBusy = false, mediaError = '';
+const mediaLeft = () => (mode === 'local' ? 0 : allMedia.filter(id => !mediaDone.has(id)).length);
+
+async function ensureMedia() {
+  if (mediaBusy || mode === 'local' || !mediaLeft()) return;
+  mediaBusy = true;
+  mediaError = '';
+  scheduleRender();
+  try {
+    for (const id of allMedia) {
+      if (mediaDone.has(id)) continue;
+      const data = await imageDataURL(id);
+      if (data) await store.set(`games/${code}/qlog/media/${id}`, data);
+      mediaDone.add(id);
+      try { localStorage.setItem(mediaKey, JSON.stringify([...mediaDone])); } catch {}
+      scheduleRender();
+    }
+  } catch (e) {
+    console.error(e);
+    mediaError = 'Bilderna kunde inte skickas: ' + (e.message || e);
+  } finally {
+    mediaBusy = false;
+    scheduleRender();
+  }
+}
+
+function viewSwitch() {
+  const v = driver.state?.view || 'tv';
+  const left = mediaLeft();
+  return h('div', { class: 'view-switch' },
+    h('span', { class: 'vs-label' }, 'Var visas bilderna och frågorna?'),
+    h('div', { class: 'seg' },
+      h('button', { class: v !== 'phone' ? 'on' : '', onclick: () => driver.setView('tv') }, '📺 Storskärm'),
+      h('button', { class: v === 'phone' ? 'on' : '', onclick: () => driver.setView('phone') }, '📱 Alla ser på mobilen')),
+    v === 'phone'
+      ? h('span', { class: 'vs-status' + (mediaError ? ' bad' : left ? '' : ' ok') },
+        mediaError || (left ? `Skickar bilder till mobilerna… ${allMedia.length - left}/${allMedia.length}` : '✓ Bilderna finns i mobilerna'))
+      : null);
+}
 
 let connected = true;
 store.onConnection(c => { connected = c; scheduleRender(); });
@@ -41,6 +88,7 @@ const nextBtn = h('button', { class: 'next-btn', onclick: () => driver.next() })
 const nowBox = h('section', { class: 'now' });
 const playersBox = h('section', { class: 'players' });
 const statusEl = h('span', { class: 'conn' });
+const viewBox = h('div');
 
 app.replaceChildren(
   mode === 'local' ? h('div', { class: 'banner-local' }, 'Testläge: allt körs i den här webbläsaren. Öppna testmobiler för att spela själv.') : null,
@@ -56,7 +104,7 @@ app.replaceChildren(
     h('a', { class: 'btn ghost', href: './#/q/' + quiz.id }, 'Avsluta'),
   ),
   h('main', { class: 'host-main' },
-    h('div', { class: 'host-left' }, nowBox, nextBtn,
+    h('div', { class: 'host-left' }, viewBox, nowBox, nextBtn,
       h('p', { class: 'tip' }, 'Mellanslag = nästa. Storskärmen: dra fönstret till TV:n och tryck F för helskärm. Ingen andra skärm? Öppna ',
         h('a', { href: screenURL + '&ctl=1', target: '_blank' }, 'storskärmen med tangentbordsstyrning'), ' och styr därifrån i stället.')),
     playersBox,
@@ -167,9 +215,17 @@ function renderAll() {
     h('span', { class: 'muted' }, `${totalPlayers} spelare (${onlineCount} uppkopplade)`)));
 
   if (s.phase === 'lobby') {
-    parts.push(h('div', { class: 'lobby-info' },
-      h('p', {}, 'Storskärmen visar QR-koden. Alla väljer namn och tar en julselfie. När alla är med trycker du på knappen.'),
-      h('p', { class: 'muted small' }, 'Spellänk: ', h('code', {}, playURL))));
+    const qr = qrcode(0, 'M');
+    qr.addData(playURL);
+    qr.make();
+    parts.push(h('div', { class: 'lobby-info lobby-qr-row' },
+      h('div', { class: 'host-qr', html: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) }),
+      h('div', {},
+        h('p', {}, (s.view === 'phone'
+          ? 'Mobilläget: alla ser bilder, frågor och rättning i sin egen mobil. Visa QR-koden här från datorn, eller dela länken.'
+          : 'Storskärmen visar QR-koden. Finns ingen storskärm? Välj ”Alla ser på mobilen” uppe till höger.')),
+        h('p', {}, 'Alla väljer namn och tar en julselfie. När alla är med trycker du på knappen.'),
+        h('p', { class: 'muted small' }, 'Kod ', h('b', {}, code), ' · ', h('code', {}, playURL)))));
   }
 
   if (q && qi >= 0) {
@@ -217,14 +273,17 @@ function renderAll() {
       h('p', {}, 'Grattis till vinnarna!'),
       h('button', {
         class: 'btn small danger', onclick: async () => {
-          if (!confirm('Radera allas selfies från Firebase? Gör det när quizzet är helt klart. Det går inte att ångra.')) return;
+          if (!confirm('Radera allas selfies och hemmens bilder från Firebase? Gör det när quizzet är helt klart. Det går inte att ångra.')) return;
           const n = await driver.deleteSelfies();
-          alert(`${n} selfies raderade.`);
+          await driver.deleteMedia();
+          mediaDone = new Set();
+          alert(`Klart! ${n} selfies och bilderna i mobilerna är raderade.`);
         },
-      }, 'Radera allas selfies')));
+      }, 'Radera selfies och bilder')));
   }
 
   nowBox.replaceChildren(...parts.filter(Boolean));
+  viewBox.replaceChildren(viewSwitch());
 
   const label = driver.nextLabel();
   nextBtn.replaceChildren(h('span', {}, label), h('small', {}, 'mellanslag'));

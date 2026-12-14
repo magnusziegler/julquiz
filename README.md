@@ -17,9 +17,11 @@ Appen består bara av statiska filer, så det finns ingen server att sköta. Sva
 | `index.html` | Ida | Bygg quizzet, testa det och starta det |
 | `host.html` | Ida, på festen | Programledarvy med Nästa-knapp, facit och ställning |
 | `screen.html` | TV:n | QR-kod, frågor, rätt svar, ställning och vinnare |
-| `play.html` | Alla | Mobilen: välj namn och svara |
+| `play.html` | Alla | Mobilen: välj namn och svara (i mobilläget även bilder, rätt svar och vinnare) |
 
-**Bilderna laddas aldrig upp.** De sparas bara i webbläsaren på datorn där quizzet byggs, och storskärmen hämtar dem därifrån. Mobilerna får bara svarsknapparna. Firebase innehåller alltså bara namn, poäng och svar.
+**Storskärmsläget (standard):** bilderna laddas aldrig upp. De sparas bara i webbläsaren på datorn där quizzet byggs, och storskärmen hämtar dem därifrån. Mobilerna får bara svarsknapparna.
+
+**Mobilläget:** finns det ingen storskärm väljer Ida **📱 Alla ser på mobilen** i programledarvyn. Då skickas bilderna, nedskalade, till Firebase så att varje mobil kan visa dem. Det sker först när hon slår på mobilläget, och de raderas med knappen **Radera selfies och bilder** efter festen.
 
 ---
 
@@ -66,6 +68,18 @@ Kritbokstäverna använder Cabin Sketch, ett fritt typsnitt (OFL-licens) som lig
 
 ## På festen (15 december)
 
+### Utan storskärm (mobilläget)
+
+1. Öppna quizzet på Idas dator och tryck **Starta ▶**.
+2. Välj **📱 Alla ser på mobilen** överst i programledarvyn. Vänta tills det står **✓ Bilderna finns i mobilerna** (tar någon minut med många bilder).
+3. Alla scannar QR-koden direkt från Idas datorskärm, eller får länken i en chatt, och väljer sitt namn.
+4. Ida trycker **Nästa** som vanligt. Varje mobil visar hemmets bilder (svep mellan dem), frågan och svarsknapparna. Vid rättningen visas bilderna igen med ”NAMN bor här!”, hur många som hade rätt, och till sist pallen med selfies och vinnaren.
+5. Mobilerna sköter ljudet själva. Be alla ha ljudet på.
+
+Knappen kan växlas när som helst, även mitt i quizzet. Mobilerna byter vy direkt.
+
+### Med storskärm
+
 1. Koppla Idas dator till TV:n som **utökad skärm**, alltså inte speglad.
 2. Öppna quizzet och tryck **Starta ▶**. Programledarvyn öppnas.
 3. Tryck **Öppna storskärmen**, dra fönstret till TV:n och tryck **F** för helskärm.
@@ -73,7 +87,7 @@ Kritbokstäverna använder Cabin Sketch, ett fritt typsnitt (OFL-licens) som lig
 5. Ida trycker **Nästa** (eller mellanslag) genom kvällen. Programledarvyn visar facit och vilka som har svarat. Poängen är dolda tills hon kryssar i *Visa poäng*.
 6. Efter sista frågan kommer **Dags att rätta!** För varje fråga visas först frågan och sedan, när Ida trycker igen, rätt svar. Skrivna svar godkänner Ida i programledarvyn innan hon visar rätt svar. Hon klickar på ett svar för att växla mellan rätt och fel.
 7. När allt är rättat trycker hon på **Presentera vinnaren**, och efter det **Visa allas selfies**.
-8. När festen är slut trycker hon på **Radera allas selfies**.
+8. När festen är slut trycker hon på **Radera selfies och bilder**.
 
 **Ljud:** Storskärmen spelar trumvirvel och fanfar. Klicka en gång i storskärmsfönstret (eller tryck F för helskärm), så slås ljudet på. Mobilerna plingar och buar vid rättningen. Be alla ha ljudet på.
 
@@ -91,15 +105,25 @@ Kritbokstäverna använder Cabin Sketch, ett fritt typsnitt (OFL-licens) som lig
 - **Skriv svaret / skriv namnet:** rätt svar ger 500–1 000 poäng beroende på tid. Små stavfel godkänns automatiskt. I Vem bor här räcker förnamnet, så länge ingen annan på listan har samma förnamn.
 - **Den som bor i hemmet** ser exakt samma skärm som alla andra, så ingen kan tjuvkika. Hen kan svara som vanligt, men svaret räknas inte, och hen får varken plus eller minus på den frågan. Det fungerar när personen har valt sitt namn från listan.
 
-## Bilderna på storskärmen
+## Meme-ljud (ljudbanken)
+
+Under **Deltagare och inställningar → Ljud vid rättningen** kan Ida dra in egna ljudfiler i tre grupper: *Rätt svar*, *Nästan rätt* och *Fel svar*. Filerna ska vara MP3, max 400 kB per ljud. Vid rättningen slumpar varje mobil bland ljuden i gruppen. Tomma grupper får de inbyggda ljuden (pling och sorglig trombon).
+
+Gratis och lagliga versioner av de klassiska meme-ljuden finns på **pixabay.com/sound-effects** och **freesound.org** (filtrera på licensen *CC0*). Sök till exempel på *vine boom*, *bruh*, *airhorn*, *metal pipe*, *sad violin* och *ba dum tss*. Hämta inte klipp ur låtar, filmer eller tv-program, eftersom de är upphovsrättsskyddade.
+
+Ljuden följer med automatiskt när Ida trycker **Starta**. Lägger hon till ljud efteråt måste hon starta ett nytt spel för att de ska komma med.
+
+## Bilderna
 
 Varje bild i Vem bor här kan visas på två sätt. Ändra för en bild i taget i redigeringsläget:
 - **Hela bilden** (standard): allt syns, och en suddig kopia av bilden fyller ut kanterna. Bra för stående mobilbilder.
 - **Fyll rutan:** bilden täcker hela rutan. Dra i förhandsvisningen för att välja utsnitt, och zooma med reglaget eller scrollhjulet.
 
+I mobilläget visas varje bild för sig, och man sveper mellan dem. Kritpilarna och utsnitten följer med.
+
 ## Selfies
 
-Selfien tas med framkameran när man går med. Den går inte att välja från mobilens bilder. Bilderna sparas i Firebase tills Ida trycker på **Radera allas selfies** efter festen. Säger någon nej till kameran kan hen hoppa över och få en bokstavsbricka i stället.
+Selfien tas med framkameran när man går med. Den går inte att välja från mobilens bilder. Bilderna sparas i Firebase tills Ida trycker på **Radera selfies och bilder** efter festen. Säger någon nej till kameran kan hen hoppa över och få en bokstavsbricka i stället.
 
 ## Om något krånglar
 
@@ -110,6 +134,7 @@ Selfien tas med framkameran när man går med. Den går inte att välja från mo
 - **Ingen plingar:** be alla trycka på **🔊 Slå på ljudet** i mobilen. På iPhone kan tyst läge ibland stänga av ljudet.
 - **Allt behöver nollställas:** **Börja om** nollställer poängen men behåller spelarna.
 - **”Firebase svarar inte”:** kontrollera `databaseURL` i `config.js` och att reglerna är publicerade.
+- **Bilderna syns inte i mobilerna (mobilläget):** kontrollera att det står ✓ Bilderna finns i mobilerna i programledarvyn. Programledarvyn måste vara öppen på datorn där quizzet byggdes, eftersom bilderna skickas därifrån.
 - **”Bilden finns inte på den här datorn”:** storskärmen måste köras i samma webbläsare som quizzet byggdes i, eller så importerar du quizfilen först.
 
 ## Filer
